@@ -1,0 +1,611 @@
+Project Mu: Mu on Android
+
+Android has no desktop-style browser themes, extensions or windows, so Mu's
+look and its sessions are built from Android's own pieces:
+  * Sumi by default: a new install is dark until the user picks Light or
+    System default in Settings > Theme. build.py greys the palette and sets
+    the dark surfaces to the Sumi theme's ink and slate (grey_android_palette),
+    like 0010 and 0014 on desktop.
+  * No wallpaper colours: Android 12+ would tint the whole browser from the
+    wallpaper (Material You), over Mu's palette. A colour the user picks for
+    the New Tab page still applies.
+  * Mu's New Tab page: Mu's mark (ensō and 無; the branding overlay replaces
+    ic_google_logo) for every search engine instead of the engine's logo,
+    which is never fetched; no shortcut tiles unless turned on in the New Tab
+    page's customize menu; and the inkan seal, Return to Mu: held down, it
+    closes every tab and clears the session, as on desktop.
+  * Each start is a new session (ichi-go ichi-e, 0004): Android has no
+    moment when the last window closes, so when Mu's process starts again
+    (swiped away from Recents, or stopped by Android) the last session's
+    tabs are not restored and its data is cleared before any page loads:
+    session-only cookies and site data, history, downloads and cache.
+  * No dead Translate item in the app menu while translation offers are
+    off, as on desktop (0016).
+  * The quiet toolbar's menu button: an ensō instead of three dots, the same
+    mark as desktop's mu_menu.icon (0019).
+  * No first-run screens (terms, metrics, sign-in promos): skipped the way
+    upstream skips them for --disable-fre, like 0009 does on desktop.
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeBaseAppCompatActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeBaseAppCompatActivity.java
+index 1cc6c42..97f80b5 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeBaseAppCompatActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeBaseAppCompatActivity.java
+@@ -34,8 +34,6 @@ import androidx.annotation.VisibleForTesting;
+ import androidx.appcompat.app.AppCompatActivity;
+ import androidx.appcompat.widget.Toolbar;
+ 
+-import com.google.android.material.color.DynamicColors;
+-
+ import org.chromium.base.BundleUtils;
+ import org.chromium.base.CommandLine;
+ import org.chromium.base.ContextUtils;
+@@ -593,9 +591,10 @@ public class ChromeBaseAppCompatActivity extends AppCompatActivity
+         // UI that's pre-inflated using a themed application context as part of CCT warmup.
+         // Note: this should be called before any calls to `Window#getDecorView`.
+         if (shouldApplyDynamicColors()) {
+-            if (!maybeApplyCustomizedColors()) {
+-                DynamicColors.applyToActivityIfAvailable(this);
+-            }
++            // Project Mu: no wallpaper colours (Material You); Mu stays ink,
++            // grey and washi. A colour the user picks for the New Tab page
++            // still applies.
++            maybeApplyCustomizedColors();
+         }
+ 
+         // TODO(https://crbug.com/392634251): Explore setting elegantTextHeight to 'true' on older
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+index 44e33fe..ffa1e51 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java
+@@ -473,6 +473,9 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+ 
+     private static final String TAG = "ChromeTabbedActivity";
+ 
++    // Project Mu: whether this process has already started a Mu session.
++    private static boolean sMuSessionStarted;
++
+     // How long to delay closing the current tab when our app is minimized.  Have to delay this
+     // so that we don't show the contents of the next tab while minimizing.
+     private static final long CLOSE_TAB_ON_MINIMIZE_DELAY_MS = 500;
+@@ -2622,8 +2625,18 @@ public class ChromeTabbedActivity extends ChromeActivity implements PreAttachInt
+                         ActivityRestoreState.NUM_ENTRIES);
+             }
+ 
++            // Project Mu: each start of Mu is a new session, as on desktop. The
++            // first window of a new process (Mu was swiped away, or Android
++            // stopped it) restores no tabs from the last session, whose
++            // browsing data is cleared at the same time (profile_manager.cc).
++            // Later windows and recreated activities (rotation, theme change)
++            // keep their tabs.
++            boolean isNewMuSession = !sMuSessionStarted;
++            sMuSessionStarted = true;
+             boolean noRestoreState =
+-                    CommandLine.getInstance().hasSwitch(ChromeSwitches.NO_RESTORE_STATE);
++                    isNewMuSession
++                            || CommandLine.getInstance()
++                                    .hasSwitch(ChromeSwitches.NO_RESTORE_STATE);
+             boolean shouldShowNtpAsHomeSurfaceAtStartup = false;
+             final AtomicBoolean isActiveUrlNtp = new AtomicBoolean(false);
+             if (noRestoreState) {
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/app/appmenu/AppMenuPropertiesDelegateImpl.java b/chrome/android/java/src/org/chromium/chrome/browser/app/appmenu/AppMenuPropertiesDelegateImpl.java
+index e9e78b6..674cfc8 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/app/appmenu/AppMenuPropertiesDelegateImpl.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/app/appmenu/AppMenuPropertiesDelegateImpl.java
+@@ -54,6 +54,7 @@ import org.chromium.chrome.browser.multiwindow.MultiWindowModeStateDispatcher;
+ import org.chromium.chrome.browser.multiwindow.MultiWindowUtils;
+ import org.chromium.chrome.browser.night_mode.WebContentsDarkModeController;
+ import org.chromium.chrome.browser.open_in_app.OpenInAppMenuItemProvider;
++import org.chromium.chrome.browser.preferences.Pref;
+ import org.chromium.chrome.browser.profiles.Profile;
+ import org.chromium.chrome.browser.readaloud.ReadAloudController;
+ import org.chromium.chrome.browser.recent_tabs.ForeignSessionHelper.ForeignSessionTab;
+@@ -98,6 +99,7 @@ import org.chromium.components.commerce.core.SubscriptionType;
+ import org.chromium.components.embedder_support.util.UrlUtilities;
+ import org.chromium.components.tab_group_sync.TabGroupSyncService;
+ import org.chromium.components.web_distiller.core.WebDistillerUrlUtils;
++import org.chromium.components.user_prefs.UserPrefs;
+ import org.chromium.components.webapps.WebappsUtils;
+ import org.chromium.ui.base.DeviceFormFactor;
+ import org.chromium.ui.base.WindowAndroid;
+@@ -395,7 +397,13 @@ public abstract class AppMenuPropertiesDelegateImpl implements AppMenuProperties
+     @VisibleForTesting(otherwise = VisibleForTesting.PROTECTED)
+     @Contract("null -> false")
+     public boolean shouldShowTranslateMenuItem(@Nullable Tab currentTab) {
+-        return currentTab != null && TranslateUtils.canTranslateCurrentTab(currentTab, true);
++        // Project Mu: only while translation offers are on, as on desktop (0016).
++        // Translate needs Google's servers and Mu turns the offers off (0003);
++        // turning them on in Settings > Languages brings the item back.
++        return currentTab != null
++                && UserPrefs.get(currentTab.getProfile())
++                        .getBoolean(Pref.OFFER_TRANSLATE_ENABLED)
++                && TranslateUtils.canTranslateCurrentTab(currentTab, true);
+     }
+ 
+     /** Construct the translate menu item for the given tab. */
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/document/ChromeLauncherActivity.java b/chrome/android/java/src/org/chromium/chrome/browser/document/ChromeLauncherActivity.java
+index 0dbdb16..2dd7e6c 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/document/ChromeLauncherActivity.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/document/ChromeLauncherActivity.java
+@@ -17,8 +17,6 @@ import android.text.TextUtils;
+ 
+ import androidx.annotation.IntDef;
+ 
+-import com.google.android.material.color.DynamicColors;
+-
+ import org.chromium.base.ContextUtils;
+ import org.chromium.base.IntentUtils;
+ import org.chromium.base.Log;
+@@ -79,7 +77,7 @@ public class ChromeLauncherActivity extends Activity {
+     }
+ 
+     private void applyThemeOverlays() {
+-        DynamicColors.applyToActivityIfAvailable(this);
++        // Project Mu: no wallpaper colours (Material You).
+     }
+ 
+     /**
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java b/chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java
+index ab88677..5cacc90 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/firstrun/FirstRunFlowSequencer.java
+@@ -252,6 +252,10 @@ public abstract class FirstRunFlowSequencer {
+      * @return Whether the First Run Experience needs to be launched.
+      */
+     public static boolean checkIfFirstRunIsNecessary(boolean preferLightweightFre, boolean isCct) {
++        // Project Mu: never show Chromium's first-run screens (terms, metrics
++        // and sign-in promos). Mu has sign-in and metrics off; this is the
++        // same path upstream takes for --disable-fre.
++        if (true) return false;
+         // If FRE is disabled (e.g. in tests), proceed directly to the intent handling.
+         // Retail demo mode suppresses the FRE, except on desktop devices where the signed-in
+         // experience needs to be showcased. Account visibility controls whether sign-in is
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/media/AutoPictureInPicturePermissionController.java b/chrome/android/java/src/org/chromium/chrome/browser/media/AutoPictureInPicturePermissionController.java
+index d062acb..0c11b03 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/media/AutoPictureInPicturePermissionController.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/media/AutoPictureInPicturePermissionController.java
+@@ -14,8 +14,6 @@ import android.view.ViewParent;
+ 
+ import androidx.annotation.VisibleForTesting;
+ 
+-import com.google.android.material.color.DynamicColors;
+-
+ import org.jni_zero.JNINamespace;
+ import org.jni_zero.JniType;
+ import org.jni_zero.NativeMethods;
+@@ -237,7 +235,7 @@ public class AutoPictureInPicturePermissionController implements NightModeStateP
+         Context themedContext =
+                 NightModeUtils.wrapContextWithNightModeConfig(
+                         activity, R.style.Theme_Chromium_Activity, isNightMode);
+-        themedContext = DynamicColors.wrapContextIfAvailable(themedContext);
++        // Project Mu: no wallpaper colours (Material You).
+ 
+         mView =
+                 new AutoPipPermissionDialogView(
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
+index fe4dc1a..8559f60 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
+@@ -12,11 +12,17 @@ import android.graphics.Bitmap;
+ import android.graphics.Canvas;
+ import android.graphics.Point;
+ import android.graphics.Rect;
++import android.graphics.Typeface;
++import android.graphics.drawable.GradientDrawable;
+ import android.os.SystemClock;
++import android.util.TypedValue;
++import android.view.Gravity;
+ import android.view.LayoutInflater;
+ import android.view.MotionEvent;
+ import android.view.View;
+ import android.view.ViewGroup;
++import android.widget.LinearLayout;
++import android.widget.TextView;
+ 
+ import androidx.annotation.ColorInt;
+ import androidx.annotation.Px;
+@@ -74,6 +80,10 @@ import org.chromium.chrome.browser.omnibox.voice.VoiceRecognitionHandler;
+ import org.chromium.chrome.browser.omnibox.voice.VoiceRecognitionIntentHandler;
+ import org.chromium.chrome.browser.privacy.settings.PrivacyPreferencesManagerImpl;
+ import org.chromium.chrome.browser.profiles.Profile;
++import org.chromium.chrome.browser.browsing_data.BrowsingDataBridge;
++import org.chromium.chrome.browser.browsing_data.BrowsingDataType;
++import org.chromium.chrome.browser.browsing_data.TimePeriod;
++import org.chromium.chrome.browser.tab.TabLaunchType;
+ import org.chromium.chrome.browser.readaloud.ReadAloudController;
+ import org.chromium.chrome.browser.readaloud.ReadAloudController.Entrypoint;
+ import org.chromium.chrome.browser.search_engines.TemplateUrlServiceFactory;
+@@ -90,6 +100,8 @@ import org.chromium.chrome.browser.tab.TabHidingType;
+ import org.chromium.chrome.browser.tab.TabObserver;
+ import org.chromium.chrome.browser.tab.TabSelectionType;
+ import org.chromium.chrome.browser.tab_ui.InvalidationAwareThumbnailProvider;
++import org.chromium.chrome.browser.tabmodel.TabClosureParams;
++import org.chromium.chrome.browser.tabmodel.TabModel;
+ import org.chromium.chrome.browser.tabmodel.TabModelSelector;
+ import org.chromium.chrome.browser.tasks.HomeSurfaceTracker;
+ import org.chromium.chrome.browser.toolbar.top.Toolbar;
+@@ -126,8 +138,10 @@ import org.chromium.ui.base.DeviceFormFactor;
+ import org.chromium.ui.base.WindowAndroid;
+ import org.chromium.ui.edge_to_edge.EdgeToEdgePadAdjuster;
+ import org.chromium.ui.modaldialog.ModalDialogManager;
++import org.chromium.ui.widget.Toast;
+ 
+ import java.lang.ref.WeakReference;
++import java.util.ArrayList;
+ import java.util.List;
+ import java.util.function.Supplier;
+ 
+@@ -619,6 +633,8 @@ public class NewTabPage
+                 mFeedSurfaceProvider.getUiConfig(),
+                 lifecycleDispatcher);
+ 
++        addReturnToMuSeal(activity, tabModelSelector, profile);
++
+         sTotalCount++;
+         NewTabPageUma.recordSimultaneousNtpCount(sTotalCount);
+ 
+@@ -946,9 +962,127 @@ public class NewTabPage
+         return isInSingleUrlBarMode(mIsLff);
+     }
+ 
++    // Project Mu: Return to Mu. The inkan seal at the foot of the New Tab page, as on desktop
++    // (installer/mu-newtab): held until its ink sets, it closes every tab, clears this session's
++    // browsing data (passwords stay) and leaves one fresh New Tab page. A tap only says how.
++    // Screen reader users hold it with a long press (double-tap and hold).
++    private static final long MU_SEAL_HOLD_MS = 1100; // as on desktop (newtab.js)
++    private static final long MU_SEAL_TAP_MS = 300;
++    private static final float MU_SEAL_REST_ALPHA = 0.85f;
++
++    private void addReturnToMuSeal(
++            Activity activity, TabModelSelector tabModelSelector, Profile profile) {
++        float density = activity.getResources().getDisplayMetrics().density;
++        int size = Math.round(56 * density);
++        GradientDrawable ink = new GradientDrawable();
++        ink.setColor(0xFFDC2626); // inkan red
++        ink.setCornerRadius(12 * density);
++
++        TextView seal = new TextView(activity);
++        seal.setBackground(ink);
++        seal.setText(R.string.mu_seal_glyph);
++        seal.setTextColor(0xFFE2E8F0); // washi
++        seal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
++        seal.setTypeface(Typeface.SERIF, Typeface.BOLD);
++        seal.setGravity(Gravity.CENTER);
++        seal.setAlpha(MU_SEAL_REST_ALPHA);
++        seal.setContentDescription(activity.getString(R.string.mu_return_to_mu));
++
++        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(size, size);
++        params.gravity = Gravity.CENTER_HORIZONTAL;
++        params.topMargin = Math.round(40 * density);
++        params.bottomMargin = Math.round(24 * density);
++        mNewTabPageLayout.addView(seal, params);
++
++        Runnable returnToMu = () -> returnToMu(tabModelSelector, profile);
++        long[] pressedAt = {0};
++        seal.setOnTouchListener(
++                (view, event) -> {
++                    switch (event.getActionMasked()) {
++                        case MotionEvent.ACTION_DOWN:
++                            pressedAt[0] = SystemClock.uptimeMillis();
++                            view.animate()
++                                    .alpha(1f)
++                                    .scaleX(0.9f)
++                                    .scaleY(0.9f)
++                                    .setDuration(MU_SEAL_HOLD_MS)
++                                    .start();
++                            view.postDelayed(returnToMu, MU_SEAL_HOLD_MS);
++                            return true;
++                        case MotionEvent.ACTION_UP:
++                        case MotionEvent.ACTION_CANCEL:
++                            view.removeCallbacks(returnToMu);
++                            view.animate()
++                                    .alpha(MU_SEAL_REST_ALPHA)
++                                    .scaleX(1f)
++                                    .scaleY(1f)
++                                    .setDuration(150)
++                                    .start();
++                            if (event.getActionMasked() == MotionEvent.ACTION_UP
++                                    && SystemClock.uptimeMillis() - pressedAt[0]
++                                            < MU_SEAL_TAP_MS) {
++                                view.performClick();
++                            }
++                            return true;
++                        default:
++                            return true;
++                    }
++                });
++        seal.setOnClickListener(
++                view ->
++                        Toast.makeText(
++                                        activity,
++                                        R.string.mu_return_to_mu_hint,
++                                        Toast.LENGTH_SHORT)
++                                .show());
++        seal.setOnLongClickListener(
++                view -> {
++                    returnToMu.run();
++                    return true;
++                });
++    }
++
++    private static void returnToMu(TabModelSelector tabModelSelector, Profile profile) {
++        // Open the fresh page first, so the tab list never runs empty.
++        Tab fresh =
++                tabModelSelector.openNewTab(
++                        new LoadUrlParams(UrlConstants.NTP_URL),
++                        TabLaunchType.FROM_CHROME_UI,
++                        /* parent= */ null,
++                        /* incognito= */ false);
++        // Kage tabs are left alone, as on desktop.
++        TabModel regular = tabModelSelector.getModel(/* incognito= */ false);
++        List<Tab> others = new ArrayList<>();
++        for (int i = 0; i < regular.getCount(); i++) {
++            Tab tab = regular.getTabAt(i);
++            if (tab != null && tab != fresh) others.add(tab);
++        }
++        // Close the tabs first, so no page can write anything back afterwards.
++        if (!others.isEmpty()) {
++            regular.getTabRemover()
++                    .closeTabs(
++                            TabClosureParams.closeTabs(others)
++                                    .allowUndo(false)
++                                    .saveToTabRestoreService(false)
++                                    .build(),
++                            /* allowDialog= */ false);
++        }
++        BrowsingDataBridge.getForProfile(profile)
++                .clearBrowsingData(
++                        /* listener= */ null,
++                        new int[] {
++                            BrowsingDataType.HISTORY,
++                            BrowsingDataType.CACHE,
++                            BrowsingDataType.SITE_DATA,
++                            BrowsingDataType.FORM_DATA
++                        },
++                        TimePeriod.ALL_TIME);
++    }
++
+     /** Updates the search provider params. */
+     private void updateSearchProvider() {
+-        mSearchProviderHasLogo = mTemplateUrlService.doesDefaultSearchEngineHaveLogo();
++        // Project Mu: the page always shows Mu's mark in the logo's place (patch 0021).
++        mSearchProviderHasLogo = true;
+         mIsDefaultSearchEngineGoogle = mTemplateUrlService.isDefaultSearchEngineGoogle();
+     }
+ 
+diff --git a/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/NtpCustomizationConfigManager.java b/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/NtpCustomizationConfigManager.java
+index 3a95f13..be110e2 100644
+--- a/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/NtpCustomizationConfigManager.java
++++ b/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/NtpCustomizationConfigManager.java
+@@ -210,7 +210,7 @@ public class NtpCustomizationConfigManager {
+ 
+         mIsMvtToggleOn =
+                 ChromeSharedPreferences.getInstance()
+-                        .readBoolean(ChromePreferenceKeys.IS_MVT_VISIBLE, true);
++                        .readBoolean(ChromePreferenceKeys.IS_MVT_VISIBLE, /* Project Mu */ false);
+     }
+ 
+     @VisibleForTesting
+diff --git a/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/NtpCustomizationMetricsUtils.java b/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/NtpCustomizationMetricsUtils.java
+index bc4b992..458f7ce 100644
+--- a/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/NtpCustomizationMetricsUtils.java
++++ b/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/NtpCustomizationMetricsUtils.java
+@@ -208,7 +208,7 @@ public class NtpCustomizationMetricsUtils {
+         RecordHistogram.recordBooleanHistogram(
+                 HISTOGRAM_NTP_CUSTOMIZATION_USER_ENGAGEMENT_MVT_ENABLED,
+                 ChromeSharedPreferences.getInstance()
+-                        .readBoolean(ChromePreferenceKeys.IS_MVT_VISIBLE, true));
++                        .readBoolean(ChromePreferenceKeys.IS_MVT_VISIBLE, /* Project Mu */ false));
+     }
+ 
+     /** Records the total number of times the Upload Image Preview is shown. */
+diff --git a/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/NtpCustomizationUtils.java b/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/NtpCustomizationUtils.java
+index 65663a1..4ac659d 100644
+--- a/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/NtpCustomizationUtils.java
++++ b/chrome/browser/ntp_customization/java/src/org/chromium/chrome/browser/ntp_customization/NtpCustomizationUtils.java
+@@ -1722,6 +1722,8 @@ public class NtpCustomizationUtils {
+      * @return True if the default search engine supports showing a logo, false otherwise.
+      */
+     public static boolean doesDefaultSearchEngineHaveLogo(@Nullable Profile profile) {
++        // Project Mu: the New Tab page always shows Mu's mark (see LogoMediator).
++        if (true) return true;
+         return profile != null
+                 ? TemplateUrlServiceFactory.getForProfile(profile).doesDefaultSearchEngineHaveLogo()
+                 : ChromeSharedPreferences.getInstance()
+diff --git a/chrome/browser/profiles/profile_manager.cc b/chrome/browser/profiles/profile_manager.cc
+index a6213b7..99d89c0 100644
+--- a/chrome/browser/profiles/profile_manager.cc
++++ b/chrome/browser/profiles/profile_manager.cc
+@@ -104,6 +104,10 @@
+ #include "content/public/browser/browser_task_traits.h"
+ #include "content/public/browser/browser_thread.h"
+ #include "content/public/browser/storage_partition.h"
++#include "services/network/public/mojom/cookie_manager.mojom.h"
++#include "storage/browser/quota/special_storage_policy.h"
++#include "third_party/blink/public/common/storage_key/storage_key.h"
++#include "url/gurl.h"
+ #include "content/public/common/content_switches.h"
+ #include "extensions/buildflags/buildflags.h"
+ #include "google_apis/gaia/gaia_auth_util.h"
+@@ -446,6 +450,46 @@ bool ShouldGoOffTheRecord(Profile* profile) {
+   return profile->IsGuestSession() || profile->IsSystemProfile();
+ }
+ 
++#if BUILDFLAG(IS_ANDROID)
++// Project Mu: Android has no moment when the last window closes. A Mu
++// session ends when Android ends Mu's process (Mu swiped away from Recents,
++// or stopped in the background), so the next start does what desktop does
++// when the last window closes (SessionDataService and the
++// ClearBrowsingDataOnExitList of patch 0004), before any page loads:
++//   * the cookies and site data of every session-only site (every site,
++//     unless the user allowed it in Settings > Site settings), and
++//   * history, download history and the cache.
++// The tabs of the last session are not restored (ChromeTabbedActivity).
++bool IsSessionOnlyStorage(const blink::StorageKey& storage_key,
++                          storage::SpecialStoragePolicy* policy) {
++  const GURL url = storage_key.origin().GetURL();
++  return policy->IsStorageSessionOnly(url) && !policy->IsStorageProtected(url);
++}
++
++void ReturnLastSessionToMu(Profile* profile) {
++  storage::SpecialStoragePolicy* policy = profile->GetSpecialStoragePolicy();
++  if (policy && policy->HasSessionOnlyOrigins()) {
++    content::StoragePartition* partition =
++        profile->GetDefaultStoragePartition();
++    // Cookies are not origin scoped, so they are deleted separately.
++    partition->ClearData(
++        content::StoragePartition::REMOVE_DATA_MASK_ALL &
++            ~content::StoragePartition::REMOVE_DATA_MASK_COOKIES,
++        /*filter_builder=*/nullptr, base::BindRepeating(&IsSessionOnlyStorage),
++        /*cookie_deletion_filter=*/nullptr,
++        /*perform_storage_cleanup=*/false, base::Time(), base::Time::Max(),
++        base::DoNothing());
++    partition->GetCookieManagerForBrowserProcess()->DeleteSessionOnlyCookies(
++        base::DoNothing());
++  }
++  if (auto* lifetime_manager =
++          ChromeBrowsingDataLifetimeManagerFactory::GetForProfile(profile)) {
++    lifetime_manager->ClearBrowsingDataForOnExitPolicy(
++        /*keep_browser_alive=*/false);
++  }
++}
++#endif  // BUILDFLAG(IS_ANDROID)
++
+ }  // namespace
+ 
+ ProfileManager::ProfileManager(const base::FilePath& user_data_dir)
+@@ -1549,6 +1593,13 @@ void ProfileManager::DoFinalInit(ProfileInfo* profile_info,
+   }
+ #endif  // !BUILDFLAG(IS_ANDROID)
+ 
++#if BUILDFLAG(IS_ANDROID)
++  // Project Mu: every start of Mu on Android begins a new session.
++  if (!profile->IsOffTheRecord()) {
++    ReturnLastSessionToMu(profile);
++  }
++#endif  // BUILDFLAG(IS_ANDROID)
++
+   // Delete browsing data specified by the ClearBrowsingDataOnExitList policy
+   // if they were not properly deleted on the last browser shutdown.
+   if (!profile->IsOffTheRecord() &&
+diff --git a/chrome/browser/ui/android/logo/java/src/org/chromium/chrome/browser/logo/LogoMediator.java b/chrome/browser/ui/android/logo/java/src/org/chromium/chrome/browser/logo/LogoMediator.java
+index d7a2b91..6220fe8 100644
+--- a/chrome/browser/ui/android/logo/java/src/org/chromium/chrome/browser/logo/LogoMediator.java
++++ b/chrome/browser/ui/android/logo/java/src/org/chromium/chrome/browser/logo/LogoMediator.java
+@@ -269,6 +269,13 @@ public class LogoMediator implements TemplateUrlServiceObserver {
+         // record, don't bother loading the logo image.
+         if (mHasLogoLoadedForCurrentSearchEngine || mProfile == null || !mShouldShowLogo) return;
+ 
++        // Project Mu: the New Tab page shows Mu's own mark (ensō and 無, in
++        // place of ic_google_logo) for every search engine, and never asks
++        // the search engine for its logo or doodle.
++        mHasLogoLoadedForCurrentSearchEngine = true;
++        showSearchProviderInitialView();
++        if (true) return;
++
+         if (mLogoBridge == null) {
+             mLogoBridge = new LogoBridge(mProfile);
+         }
+@@ -359,11 +366,8 @@ public class LogoMediator implements TemplateUrlServiceObserver {
+      */
+     @VisibleForTesting
+     @Nullable Drawable getDefaultGoogleLogoDrawable() {
+-        if (mProfile == null
+-                || !TemplateUrlServiceFactory.getForProfile(mProfile)
+-                        .isDefaultSearchEngineGoogle()) {
+-            return null;
+-        }
++        // Project Mu: Mu's mark (ic_google_logo) for every search engine.
++        if (mProfile == null) return null;
+ 
+         return mDefaultGoogleLogoDrawable;
+     }
+diff --git a/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/NightModeUtils.java b/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/NightModeUtils.java
+index 6f645ae..da279c7 100644
+--- a/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/NightModeUtils.java
++++ b/chrome/browser/ui/android/night_mode/java/src/org/chromium/chrome/browser/night_mode/NightModeUtils.java
+@@ -113,7 +113,8 @@ public class NightModeUtils {
+     public static @ThemeType int getThemeSetting() {
+         int userSetting = ChromeSharedPreferences.getInstance().readInt(UI_THEME_SETTING, -1);
+         if (userSetting == -1) {
+-            return ThemeType.SYSTEM_DEFAULT;
++            // Project Mu: Sumi (dark) until the user picks a theme in Settings.
++            return ThemeType.DARK;
+         } else {
+             return userSetting;
+         }
+diff --git a/chrome/browser/ui/android/strings/android_chrome_strings.grd b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+index 5c394b1..c7cf5df 100644
+--- a/chrome/browser/ui/android/strings/android_chrome_strings.grd
++++ b/chrome/browser/ui/android/strings/android_chrome_strings.grd
+@@ -8311,6 +8311,16 @@ To change this setting, <ph name="BEGIN_LINK">BEGIN_LINK</ph>delete the Chrome d
+       <message name="IDS_LOADING_MODAL_DIALOG_CONTENT_DESCRIPTION" desc="Accessibility content description for the fullscreen loading modal dialog.">
+         Loading…
+       </message>
++      <!-- Project Mu: Return to Mu, the inkan seal on the New Tab page. -->
++      <message name="IDS_MU_SEAL_GLYPH" desc="The character on Project Mu's seal, the brand mark. Not translated." translateable="false">
++        無
++      </message>
++      <message name="IDS_MU_RETURN_TO_MU" desc="Accessibility label of Project Mu's seal on the New Tab page. Holding the seal closes every tab and clears the browsing session.">
++        Return to Mu. Hold to close every tab and clear this session.
++      </message>
++      <message name="IDS_MU_RETURN_TO_MU_HINT" desc="Message shown when the user taps Project Mu's seal on the New Tab page instead of holding it.">
++        Hold the seal to return to Mu: every tab closes, this session is cleared
++      </message>
+     </messages>
+   </release>
+ </grit>
+diff --git a/chrome/browser/ui/android/toolbar/BUILD.gn b/chrome/browser/ui/android/toolbar/BUILD.gn
+index 363cfea..19e8dca 100644
+--- a/chrome/browser/ui/android/toolbar/BUILD.gn
++++ b/chrome/browser/ui/android/toolbar/BUILD.gn
+@@ -416,6 +416,7 @@ android_resources("java_resources") {
+     "java/res/drawable/ic_download_in_progress.xml",
+     "java/res/drawable/ic_widgets.xml",
+     "java/res/drawable/modern_toolbar_text_box_background_with_primary_color_square.xml",
++    "java/res/drawable/mu_menu.xml",
+     "java/res/drawable/optional_button_background.xml",
+     "java/res/drawable/optional_button_background_baseline.xml",
+     "java/res/drawable/optional_button_background_selector.xml",
+diff --git a/chrome/browser/ui/android/toolbar/java/res/drawable/mu_menu.xml b/chrome/browser/ui/android/toolbar/java/res/drawable/mu_menu.xml
+new file mode 100644
+index 0000000..fbfdbbc
+--- /dev/null
++++ b/chrome/browser/ui/android/toolbar/java/res/drawable/mu_menu.xml
+@@ -0,0 +1,24 @@
++<?xml version="1.0" encoding="utf-8"?>
++<!--
++Copyright 2026 The Project Mu Authors
++Use of this source code is governed by a BSD-style license that can be
++found in the LICENSE file.
++-->
++
++<!-- Project Mu's app menu button (desktop: chrome/app/vector_icons/mu_menu.icon,
++     patch 0019): an enso, a brush circle left open at the top right, around a
++     dot, in place of three dots. Tinted by the toolbar like the original. -->
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="24dp"
++    android:height="24dp"
++    android:viewportWidth="20"
++    android:viewportHeight="20">
++    <path
++        android:pathData="M14.98,5.82 A6.5,6.5 0 1,1 12.22,3.89"
++        android:strokeColor="#000000"
++        android:strokeWidth="1.75"
++        android:strokeLineCap="round"/>
++    <path
++        android:pathData="M10,8.25 A1.75,1.75 0 1,1 10,11.75 A1.75,1.75 0 1,1 10,8.25 Z"
++        android:fillColor="#000000"/>
++</vector>
+diff --git a/chrome/browser/ui/android/toolbar/java/res/layout/menu_button.xml b/chrome/browser/ui/android/toolbar/java/res/layout/menu_button.xml
+index f1594a1..371df01 100644
+--- a/chrome/browser/ui/android/toolbar/java/res/layout/menu_button.xml
++++ b/chrome/browser/ui/android/toolbar/java/res/layout/menu_button.xml
+@@ -17,7 +17,7 @@ found in the LICENSE file.
+        <org.chromium.ui.widget.ChromeImageButton
+            android:id="@+id/menu_button"
+            style="@style/ToolbarHoverableMenuButton.AdaptiveDensity"
+-           android:src="@drawable/ic_more_vert_24dp"
++           android:src="@drawable/mu_menu"
+            android:contentDescription="@string/accessibility_toolbar_btn_menu"
+            android:tooltipText="@string/accessibility_toolbar_btn_menu"
+            android:layout_gravity="center"

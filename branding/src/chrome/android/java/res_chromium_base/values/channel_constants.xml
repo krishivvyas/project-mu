@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+Copyright 2015 The Chromium Authors
+Use of this source code is governed by a BSD-style license that can be
+found in the LICENSE file.
+-->
+
+<!-- Project Mu: the app's name on the home screen, in the app list and in
+     Android's settings. -->
+<resources xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- The application name displayed to the user. -->
+    <string name="app_name" translatable="false">Project Mu</string>
+    <string name="bookmark_widget_title" translatable="false">Project Mu bookmarks</string>
+    <string name="search_widget_title" translatable="false">Project Mu search</string>
+    <string name="quick_action_search_widget_title" translatable="false">Project Mu quick action search</string>
+</resources>

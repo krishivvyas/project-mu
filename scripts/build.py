@@ -451,6 +451,18 @@ CHROMIUM_WORD = re.compile(
     r'\bChromium\b(?!\s?OS\b| Authors\b| Projects\b|\.org|<ph name="END_LINK_CHROMIUM"| open source project)')
 GRD_MESSAGE = re.compile(r"(<message\b[^>]*>)(.*?)(</message>)", re.S)
 
+# Android's own interface names the browser "Chrome" outright, in every build
+# ("Make Chrome your default browser", "Lock Kage tabs when you leave
+# Chrome"). Same rule as CHROMIUM_WORD, for these files only; not Google
+# Chrome, ChromeOS, the Chrome Web Store or Chrome Custom Tabs.
+ANDROID_PRODUCT_STRINGS = [
+    Path("chrome") / "browser" / "ui" / "android" / "strings" / "android_chrome_strings.grd",
+    Path("chrome") / "android" / "features" / "tab_ui" / "java" / "strings" / "android_chrome_tab_ui_strings.grd",
+    Path("components") / "browser_ui" / "strings" / "android" / "browser_ui_strings.grd",
+    Path("components") / "browser_ui" / "strings" / "android" / "site_settings.grdp",
+]
+CHROME_WORD = re.compile(r"(?<!Google )\bChrome\b(?!\s?OS\b| Web Store| Custom Tab)")
+
 # Private browsing is called Kage (影, "shadow": you pass through and leave
 # nothing) in Mu's interface instead of Incognito. Every English string file
 # that says "Incognito" in a Chromium build (not the Google Chrome-only files,
@@ -467,6 +479,11 @@ PRIVATE_MODE_STRINGS = [
         "security_interstitials_strings.grdp", "error_page_strings.grdp",
         "payments_strings.grdp", "page_info_strings.grdp",
         "history_clusters_strings.grdp")),
+    # Android's own interface: app menu, tab switcher, settings, site settings.
+    Path("chrome") / "browser" / "ui" / "android" / "strings" / "android_chrome_strings.grd",
+    Path("chrome") / "android" / "features" / "tab_ui" / "java" / "strings" / "android_chrome_tab_ui_strings.grd",
+    Path("components") / "browser_ui" / "strings" / "android" / "browser_ui_strings.grd",
+    Path("components") / "browser_ui" / "strings" / "android" / "site_settings.grdp",
 ]
 INCOGNITO_ARTICLE = re.compile(r"\b([Aa])n (?=Incognito\b)")  # "an Incognito" -> "a Kage"
 INCOGNITO_WORD = re.compile(r"\bIncognito\b")
@@ -557,21 +574,118 @@ def rebrand_strings(src: Path) -> None:
             log(f"product strings: {rel} not found, skipped")
             continue
         total += rewrite_messages(src / rel, lambda b: CHROMIUM_WORD.subn("Project Mu", b))
+    for rel in ANDROID_PRODUCT_STRINGS:
+        if not (src / rel).is_file():
+            log(f"product strings: {rel} not found, skipped")
+            continue
+        total += rewrite_messages(src / rel, lambda b: CHROME_WORD.subn("Project Mu", b))
     private = 0
     for rel in PRIVATE_MODE_STRINGS:
         if not (src / rel).is_file():
             log(f"private mode strings: {rel} not found, skipped")
             continue
         private += rewrite_messages(src / rel, rename_private_mode)
-    log(f"product strings: {total} 'Chromium' renamed to 'Project Mu', "
+    log(f"product strings: {total} 'Chromium' / 'Chrome' renamed to 'Project Mu', "
         f"{private} 'Incognito' renamed to '{PRIVATE_MODE_NAME}', "
         f"{override_strings(src)} message(s) reworded")
+
+
+# Android's interface colours come from resource files, not ui/color (which
+# patches 0010 and 0014 grey on desktop). Same rule here: every tinted colour
+# becomes the grey of the same lightness, so Mu on Android is ink, grey and
+# washi too. Error red stays (Mu's inkan red is its one colour), and so do
+# the Google logo colours and the yellow star / find-in-page marks.
+ANDROID_PALETTES = {
+    Path("ui") / "android" / "java" / "res" / "values" / "color_palette.xml":
+        re.compile(r"^(baseline_(primary|secondary|tertiary|neutral)|gm3_baseline_|google_blue)"),
+    # Text selection highlight.
+    Path("ui") / "android" / "java" / "res" / "values" / "one_off_colors.xml":
+        re.compile(r"^highlight_color_on_"),
+}
+# Android's dark theme draws every surface (pages, toolbar, address box,
+# menus, sheets, Kage) from these six colours. Use the Sumi theme's tones
+# (installer/mu-theme): sumi ink for the page and the toolbar, rising to
+# kiri slate for raised surfaces like the address box, as on desktop.
+SUMI_DARK_SURFACES = {
+    "gm3_baseline_surface_dark": "090A0C",                  # sumi
+    "gm3_baseline_surface_container_low_dark": "111215",
+    "gm3_baseline_surface_container_dark": "17191C",
+    "gm3_baseline_surface_container_high_dark": "1E2024",   # kiri
+    "gm3_baseline_surface_container_highest_dark": "282A2F",
+    "gm3_baseline_surface_bright_dark": "32353A",
+}
+# Android 12+ system neutrals carry a wallpaper tint; use the baseline greys.
+ANDROID_SYSTEM_COLORS = (
+    Path("ui") / "android" / "java" / "res" / "values-v31" / "colors.xml",
+    {"@android:color/system_neutral1_10": "@color/baseline_neutral_99",
+     "@android:color/system_neutral1_900": "@color/baseline_neutral_10"},
+)
+ANDROID_COLOR = re.compile(r'(<color name="([^"]+)"[^>]*>)#([0-9A-Fa-f]{6}|[0-9A-Fa-f]{8})(<)')
+
+
+def grey_of(hex_color: str) -> str:
+    """#RRGGBB / #AARRGGBB -> the grey with the same luminance (so the same
+    CIELAB lightness), alpha kept."""
+    alpha, rgb = (hex_color[:2], hex_color[2:]) if len(hex_color) == 8 else ("", hex_color)
+    r, g, b = (int(rgb[i:i + 2], 16) for i in (0, 2, 4))
+    if r == g == b:
+        return hex_color
+
+    def linear(c: int) -> float:
+        c /= 255
+        return c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4
+
+    y = 0.2126 * linear(r) + 0.7152 * linear(g) + 0.0722 * linear(b)
+    v = 12.92 * y if y <= 0.0031308 else 1.055 * y ** (1 / 2.4) - 0.055
+    grey = f"{round(v * 255):02X}"
+    return alpha.upper() + grey * 3
+
+
+def grey_android_palette(src: Path) -> None:
+    """Rewrite Android's tinted palette colours as greys. Idempotent: greys
+    stay as they are, so a second run writes nothing (mtimes kept)."""
+    changed = 0
+    for rel, names in ANDROID_PALETTES.items():
+        path = src / rel
+        if not path.is_file():
+            log(f"android palette: {rel} not found, skipped")
+            continue
+        text = path.read_bytes().decode("utf-8")
+        count = 0
+
+        def one(m: re.Match) -> str:
+            nonlocal count
+            if not names.match(m.group(2)):
+                return m.group(0)
+            grey = SUMI_DARK_SURFACES.get(m.group(2)) or grey_of(m.group(3))
+            if grey != m.group(3):
+                count += 1
+            return f"{m.group(1)}#{grey}{m.group(4)}"
+
+        new_text = ANDROID_COLOR.sub(one, text)
+        if count:
+            path.write_bytes(new_text.encode("utf-8"))
+            changed += count
+    rel, mapping = ANDROID_SYSTEM_COLORS
+    path = src / rel
+    if path.is_file():
+        text = path.read_bytes().decode("utf-8")
+        new_text = text
+        for old, new in mapping.items():
+            new_text = new_text.replace(f">{old}<", f">{new}<")
+        if new_text != text:
+            path.write_bytes(new_text.encode("utf-8"))
+            changed += 1
+    else:
+        log(f"android palette: {rel} not found, skipped")
+    log(f"android palette: {changed} colour(s) turned grey")
 
 
 def cmd_gen(args: argparse.Namespace) -> int:
     src = require_src(args.workdir)
     apply_branding(src)
     rebrand_strings(src)
+    grey_android_palette(src)
     out = src / OUT_REL
     out.mkdir(parents=True, exist_ok=True)
     wanted = args.args.read_text(encoding="utf-8")
