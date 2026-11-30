@@ -156,7 +156,19 @@ jobs:
 
       - name: Install build dependencies
         # System packages live outside /mu, so every stage installs them.
-        run: '"$MU_WORKDIR/src/build/install-build-deps.sh" --android --no-prompt'
+        # Ubuntu's mirrors sometimes drop connections mid-download; a failure
+        # here would waste the stage, so try three times.
+        run: |
+          set -euo pipefail
+          for attempt in 1 2 3; do
+            if "$MU_WORKDIR/src/build/install-build-deps.sh" --android --no-prompt; then
+              exit 0
+            fi
+            echo "::warning::Installing build dependencies failed (attempt $attempt of 3)"
+            sleep 60
+            sudo apt-get update -q || true
+          done
+          exit 1
 
       - name: Check toolchain
         run: python scripts/build.py doctor
