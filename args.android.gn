@@ -15,6 +15,18 @@ android_channel = "stable"
 
 # PGO profiles are not checked out (checkout_pgo_profiles=False in .gclient).
 chrome_pgo_phase = 0
+# Nor is the Android AFDO profile (DEPS fetches chrome/android/profiles/afdo.prof
+# only with checkout_pgo_profiles), which is_high_end_android = false would
+# otherwise ask for.
+clang_use_default_sample_profile = false
+
+# --- Lower-end devices --------------------------------------------------------
+# Upstream treats every arm64 build as "high end": -O2 with size optimisation
+# off, which left libchrome.so at ~220 MB (203 MB of .text). Building like
+# Chrome's low-end configuration (-Os, size-tuned ML inliner, smaller ThinLTO
+# imports) makes a much smaller library, which installs, loads and pages in
+# faster and leaves more RAM free on phones with 2-4 GB.
+is_high_end_android = false
 
 # Plain ninja, so CI can stop and resume the build across jobs (see args.gn).
 use_siso = false

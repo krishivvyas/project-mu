@@ -22,7 +22,9 @@ look and its sessions are built from Android's own pieces:
   * No dead Translate item in the app menu while translation offers are
     off, as on desktop (0016).
   * The quiet toolbar's menu button: an ensō instead of three dots, the same
-    mark as desktop's mu_menu.icon (0019).
+    mark as desktop's mu_menu.icon (0019). It is a vector, so MenuButton
+    no longer casts the button's drawable to BitmapDrawable (that cast
+    crashed the browser at start).
   * No first-run screens (terms, metrics, sign-in promos): skipped the way
     upstream skips them for --disable-fre, like 0009 does on desktop.
 
@@ -609,3 +611,50 @@ index f1594a1..371df01 100644
             android:contentDescription="@string/accessibility_toolbar_btn_menu"
             android:tooltipText="@string/accessibility_toolbar_btn_menu"
             android:layout_gravity="center"
+diff --git a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/menu_button/MenuButton.java b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/menu_button/MenuButton.java
+index c45dd5a..266eb66 100644
+--- a/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/menu_button/MenuButton.java
++++ b/chrome/browser/ui/android/toolbar/java/src/org/chromium/chrome/browser/toolbar/menu_button/MenuButton.java
+@@ -64,7 +64,8 @@ public class MenuButton extends FrameLayout implements TintObserver {
+     private boolean mIsMenuBadgeAnimationRunning;
+ 
+     /** A provider that notifies components when the theme color changes. */
+-    private @Nullable BitmapDrawable mMenuImageButtonAnimationDrawable;
++    // Project Mu: any Drawable, as Mu's menu button is a vector (mu_menu.xml).
++    private @Nullable Drawable mMenuImageButtonAnimationDrawable;
+ 
+     private @Nullable BitmapDrawable mUpdateBadgeAnimationDrawable;
+ 
+@@ -122,16 +123,22 @@ public class MenuButton extends FrameLayout implements TintObserver {
+     @EnsuresNonNull({"mMenuImageButtonAnimationDrawable"})
+     private void updateImageResources() {
+         assumeNonNull(mMenuImageButton.getDrawable().getConstantState());
+-        mMenuImageButtonAnimationDrawable =
+-                (BitmapDrawable)
+-                        mMenuImageButton.getDrawable().getConstantState().newDrawable().mutate();
+-
+-        mMenuImageButtonAnimationDrawable.setBounds(
+-                mMenuImageButton.getPaddingLeft(),
+-                mMenuImageButton.getPaddingTop(),
+-                mMenuImageButton.getWidth() - mMenuImageButton.getPaddingRight(),
+-                mMenuImageButton.getHeight() - mMenuImageButton.getPaddingBottom());
+-        mMenuImageButtonAnimationDrawable.setGravity(Gravity.CENTER);
++        Drawable icon = mMenuImageButton.getDrawable().getConstantState().newDrawable().mutate();
++        mMenuImageButtonAnimationDrawable = icon;
++
++        // Project Mu: centre the icon at its own size in the button's content area, as
++        // BitmapDrawable.setGravity(Gravity.CENTER) did for upstream's PNG.
++        int left = mMenuImageButton.getPaddingLeft();
++        int top = mMenuImageButton.getPaddingTop();
++        int width = mMenuImageButton.getWidth() - left - mMenuImageButton.getPaddingRight();
++        int height = mMenuImageButton.getHeight() - top - mMenuImageButton.getPaddingBottom();
++        int iconWidth = Math.min(icon.getIntrinsicWidth(), width);
++        int iconHeight = Math.min(icon.getIntrinsicHeight(), height);
++        if (iconWidth < 0) iconWidth = width;
++        if (iconHeight < 0) iconHeight = height;
++        left += (width - iconWidth) / 2;
++        top += (height - iconHeight) / 2;
++        icon.setBounds(left, top, left + iconWidth, top + iconHeight);
+         int color =
+                 ThemeUtils.getThemedToolbarIconTint(getContext(), mBrandedColorScheme)
+                         .getDefaultColor();
