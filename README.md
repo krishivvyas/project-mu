@@ -9,10 +9,9 @@
 </div>
 
 > [!NOTE]
-> **Status: early.** The first four privacy patches build into a working
-> Windows release on Chromium 156.0.8078.12 (release `mu-156.0.8078.12-r6`).
-> The Windows installer and the Android build are new and have not been
-> through a full CI build yet. See
+> **Status: early.** Mu builds in CI into a Windows release (setup wizard and
+> portable zip) and an Android arm64 APK on Chromium 159.0.8154.34 (latest
+> release `mu-159.0.8154.34-r19`; the first Android APK shipped in `r18`). See
 > [What Mu changes today](#what-mu-changes-today) for exactly what is and isn't
 > covered.
 
@@ -379,8 +378,9 @@ the key, existing installs can't be updated. Users would have to uninstall and
 reinstall.
 
 The package name `io.github.krishivvyas.mu` in `args.android.gn` is
-permanent in the same way. Change it before the first Android release, or
-never.
+permanent in the same way. It shipped in the first Android release
+(`mu-159.0.8154.34-r18`), so changing it now would make Mu a separate app
+that can't update existing installs.
 
 The repository should be **public**. Public repos get free 4-core / 16 GB
 Windows runners. Private repos get 2-core / 8 GB runners on metered minutes,
@@ -420,7 +420,7 @@ like ink dissolving, not like "Closing 12 tabs…".
 | ✅ | Side-rail (vertical) tabs by default; New Tab search box |
 | ✅ | `0019` quiet toolbar (Mu's own take on Chromium's toolbar) |
 | ✅ | Windows setup wizard (Inno Setup) in a CI release |
-| ⬜ | First Android arm64 release |
+| ✅ | First Android arm64 release (`r18`) |
 | ✅ | Sumi (dark, grayscale) theme by default; Washi (light) in the installer |
 | ✅ | Mu icons in the browser and the installer |
 | ✅ | Minimal New Tab page |
