@@ -5,8 +5,8 @@
 #   DIR holds the files to publish, each with a matching <file>.sha256.
 # Env: GH_TOKEN, GITHUB_REPOSITORY, GITHUB_SHA, VERSION, RUN.
 #
-# The Windows and Android chains finish at different times, so whichever
-# publishes first creates the release and the other adds its files to it.
+# The Windows and Android (arm64, arm32) chains finish at different times, so
+# whichever publishes first creates the release and the other adds its files to it.
 # Asset names carry no version, so the website can always link to
 # releases/latest/download/<name>.
 set -euo pipefail
@@ -28,6 +28,7 @@ Project Mu built from Chromium **$VERSION** with the patch set at $GITHUB_SHA.
 | Windows 10/11 x64, installer | \`project-mu-windows-x64-setup.exe\` |
 | Windows 10/11 x64, portable | \`project-mu-windows-x64-portable.zip\` (unzip and run \`mu.exe\`) |
 | Android arm64 | \`project-mu-android-arm64.apk\` |
+| Android 32-bit ARM (older and Android Go phones) | \`project-mu-android-arm32.apk\` |
 
 A platform missing from this release did not finish building in this run.
 Verify each download against its \`.sha256\` file.

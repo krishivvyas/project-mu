@@ -182,7 +182,8 @@ always points at the newest build. Releases up to `r6` used the single name
 |---|---|
 | `project-mu-windows-x64-setup.exe` | Windows 10/11 x64. Setup wizard; installs for the current user, no admin needed |
 | `project-mu-windows-x64-portable.zip` | Windows 10/11 x64. Unzip and run `project-mu-<version>\mu.exe` |
-| `project-mu-android-arm64.apk` | Android, 64-bit ARM phones. Only present once Android signing is set up |
+| `project-mu-android-arm64.apk` | Android 10+, 64-bit ARM phones. Only present once Android signing is set up |
+| `project-mu-android-arm32.apk` | Android 10+, 32-bit ARM: older and Android Go phones that can't run the arm64 APK. Only present once Android signing is set up |
 
 Check a download in PowerShell (the two hashes must match):
 
@@ -300,10 +301,10 @@ again and ninja continues where it left off.
 | `apply_patches.py [--status \| --revert]` | Bring `src/` in line with `patch_order.list`: apply new patches, re-apply edited ones, revert removed ones |
 | `build.py sync --version V [--target-os android]` | Shallow `gclient` checkout of tag `V`, including every Windows (or Android) toolchain dependency |
 | `build.py doctor [--install-sdk]` | Check VS, Windows SDK, Debuggers, depot_tools, ninja and free disk (on Linux: depot_tools, ninja, Android SDK, disk) |
-| `build.py gen [--args FILE]` | Copy `args.gn` (or `args.android.gn`) to `out/Default` and run `gn gen` |
+| `build.py gen [--args FILE] [--set KEY=VALUE]` | Copy `args.gn` (or `args.android.gn`) to `out/Default` and run `gn gen`. `--set` replaces one arg from the file, e.g. `--set 'target_cpu="arm"'` for the 32-bit Android build |
 | `build.py compile [targets] [--deadline T \| --budget-minutes M]` | Run ninja, stopping cleanly when time runs out (used by CI) |
 | `build.py package --version V [--installer-output F]` | Zip Chromium's official Windows file set into `project-mu-windows-x64-portable.zip`; optionally build the setup wizard from the same files with Inno Setup (`installer/project-mu.iss`; set `MU_ISCC` if `ISCC.exe` isn't found) |
-| `build.py package-android` | Sign `ChromePublic.apk` with the release key into `project-mu-android-arm64.apk` |
+| `build.py package-android [--output F]` | Sign `ChromePublic.apk` with the release key into `project-mu-android-arm64.apk` (or `F`) |
 | `build.py pack-state` / `unpack-state` | Carry a half-built tree between CI stages (7-Zip on Windows, tar + zstd on Linux) |
 
 Every script accepts `--help`.
@@ -347,14 +348,15 @@ in `src/.mu/`, so reruns never apply anything twice.
   one-day artifact for the next stage. Eight stages are defined. To allow more,
   copy the last stage block in `build-chromium.yml`, bump its number, move
   `last: true` to it, and add it to the release job's `needs`.
-- **Android:** a second chain of eight stages runs in parallel on
-  `ubuntu-24.04`, building `chrome_public_apk` for arm64 from `args.android.gn`.
-  Each stage joins the runner's `/` and `/mnt` disks into one volume at `/mu`,
-  because a checkout plus build needs about 100 GB. The chain only runs when the
-  signing secrets below are set. Otherwise the run warns and releases Windows only.
+- **Android:** two more chains of eight stages run in parallel on
+  `ubuntu-24.04`, each building `chrome_public_apk` from `args.android.gn`: one
+  for arm64, one for 32-bit ARM (`--set 'target_cpu="arm"'`). Each stage joins
+  the runner's `/` and `/mnt` disks into one volume at `/mu`, because a checkout
+  plus build needs about 100 GB. The chains only run when the signing secrets
+  below are set. Otherwise the run warns and releases Windows only.
 - **Release:** tagged `mu-<chromium-version>-r<run-number>`. Each platform
-  publishes its own files as soon as it finishes, so a failed Android build
-  never holds back Windows.
+  and Android CPU publishes its own files as soon as it finishes, so one failed
+  build never holds back the others.
 
 ### Android release signing (one-time setup)
 

@@ -1,11 +1,13 @@
 # Project Mu (無) — GN build arguments for Android
 # Copied to src/out/Default/args.gn by `scripts/build.py gen --args args.android.gn`.
-# Target: Android arm64 release APK (ChromePublic), stripped, unbranded, proprietary codecs.
+# Target: Android release APK (ChromePublic), stripped, unbranded, proprietary codecs.
+# Built for arm64 as is, and for 32-bit ARM (older and Android Go phones) with
+# `build.py gen --args args.android.gn --set 'target_cpu="arm"'`.
 # Built on Linux; see .github/workflows/build-stage-android.yml.
 
 # --- Release shape ---------------------------------------------------------
 target_os = "android"
-target_cpu = "arm64"              # 64-bit only: no 32-bit libraries in the APK
+target_cpu = "arm64"              # one ABI per APK; the 32-bit build overrides this
 is_official_build = true          # full optimisation, R8-shrunk Java
 is_debug = false
 is_component_build = false
@@ -25,7 +27,8 @@ clang_use_default_sample_profile = false
 # off, which left libchrome.so at ~220 MB (203 MB of .text). Building like
 # Chrome's low-end configuration (-Os, size-tuned ML inliner, smaller ThinLTO
 # imports) makes a much smaller library, which installs, loads and pages in
-# faster and leaves more RAM free on phones with 2-4 GB.
+# faster and leaves more RAM free on phones with 2-4 GB. (32-bit ARM is never
+# "high end" upstream, so this only changes the arm64 build.)
 is_high_end_android = false
 
 # Plain ninja, so CI can stop and resume the build across jobs (see args.gn).

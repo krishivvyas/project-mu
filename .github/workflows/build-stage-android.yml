@@ -23,6 +23,11 @@ on:
         description: Chromium version tag
         type: string
         required: true
+      arch:
+        description: "CPU to build for: arm64, or arm (32-bit ARM, for older and Android Go phones)"
+        type: string
+        required: false
+        default: arm64
       last:
         description: Fail instead of handing off if the build is still unfinished
         type: boolean
@@ -38,7 +43,7 @@ permissions:
 
 jobs:
   build:
-    name: Stage ${{ inputs.stage }}
+    name: Stage ${{ inputs.stage }} (${{ inputs.arch }})
     runs-on: ubuntu-24.04
     timeout-minutes: 355
     outputs:
@@ -56,12 +61,22 @@ jobs:
         id: plan
         env:
           STAGE: ${{ inputs.stage }}
+          ARCH: ${{ inputs.arch }}
         run: |
+          set -euo pipefail
+          # Release file names say arm32 rather than GN's "arm", which reads
+          # like it could mean either.
+          case "$ARCH" in
+            arm64) label=arm64 ;;
+            arm)   label=arm32 ;;
+            *) echo "::error::Unknown arch '$ARCH' (expected arm64 or arm)"; exit 1 ;;
+          esac
+          echo "label=$label" >> "$GITHUB_OUTPUT"
           start=$(date +%s)
           # Same budget as the Windows stages: compile for 290 of the 355 minutes.
           echo "deadline=$((start + 290 * 60))" >> "$GITHUB_OUTPUT"
-          echo "state_in=mu-android-state-${{ github.run_id }}-$((STAGE - 1))" >> "$GITHUB_OUTPUT"
-          echo "state_out=mu-android-state-${{ github.run_id }}-$STAGE" >> "$GITHUB_OUTPUT"
+          echo "state_in=mu-android-$label-state-${{ github.run_id }}-$((STAGE - 1))" >> "$GITHUB_OUTPUT"
+          echo "state_out=mu-android-$label-state-${{ github.run_id }}-$STAGE" >> "$GITHUB_OUTPUT"
 
       - name: Check out Project Mu
         uses: actions/checkout@v7
@@ -148,7 +163,9 @@ jobs:
 
       - name: Generate build files
         if: inputs.stage == 1
-        run: python scripts/build.py gen --args args.android.gn
+        env:
+          ARCH: ${{ inputs.arch }}
+        run: python scripts/build.py gen --args args.android.gn --set "target_cpu=\"$ARCH\""
 
       - name: Compile
         id: compile
@@ -166,13 +183,14 @@ jobs:
           export MU_ANDROID_KEYSTORE="$RUNNER_TEMP/mu-release.keystore"
           trap 'rm -f "$MU_ANDROID_KEYSTORE"' EXIT
           printf '%s' "$KEYSTORE_B64" | base64 -d > "$MU_ANDROID_KEYSTORE"
-          python scripts/build.py package-android --output "$MU_WORKDIR/release/project-mu-android-arm64.apk"
+          apk="$MU_WORKDIR/release/project-mu-android-${{ steps.plan.outputs.label }}.apk"
+          python scripts/build.py package-android --output "$apk"
 
       - name: Upload APK
         if: steps.compile.outputs.done == 'true'
         uses: actions/upload-artifact@v7
         with:
-          name: project-mu-android
+          name: project-mu-android-${{ steps.plan.outputs.label }}
           path: /mu/release/
           compression-level: 0
           retention-days: 7

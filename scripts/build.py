@@ -6,7 +6,7 @@ Subcommands (run in this order on a fresh machine):
     pick-workdir                 print a build folder on the emptiest fixed drive
     sync     --version V         shallow gclient checkout of Chromium tag V
     doctor   [--install-sdk]     verify VS / Windows SDK / Debuggers / tools
-    gen      [--args FILE]       copy args.gn into out/Default and run `gn gen`
+    gen      [--args FILE] [--set K=V]  copy args.gn into out/Default and run `gn gen`
     compile  [--deadline EPOCH]  run ninja; stop cleanly at the deadline
     package  --version V         zip the browser (and build the Inno Setup installer)
     package-android              sign ChromePublic.apk with the release key
@@ -681,6 +681,31 @@ def grey_android_palette(src: Path) -> None:
     log(f"android palette: {changed} colour(s) turned grey")
 
 
+def override_gn_args(text: str, overrides: list[str]) -> str:
+    """Apply `--set KEY=VALUE` overrides to the text of a GN args file.
+
+    The line assigning KEY is replaced rather than a second assignment added,
+    as GN rejects a value that is overwritten before it is used. VALUE is
+    GN syntax, so strings need their quotes: --set 'target_cpu="arm"'.
+    """
+    for item in overrides:
+        key, sep, value = item.partition("=")
+        key, value = key.strip(), value.strip()
+        if not sep or not re.fullmatch(r"[A-Za-z_][A-Za-z0-9_]*", key) or not value:
+            raise BuildError(f"--set expects KEY=VALUE, got {item!r}")
+        line = f"{key} = {value}  # set by build.py gen --set"
+        pattern = re.compile(rf"^{key}\s*=.*$", re.MULTILINE)
+        found = len(pattern.findall(text))
+        if found > 1:
+            raise BuildError(f"{key} is assigned {found} times in the args file")
+        if found:
+            text = pattern.sub(lambda _: line, text)
+        else:
+            text = text.rstrip("\n") + "\n" + line + "\n"
+        log(f"gn arg override: {key} = {value}")
+    return text
+
+
 def cmd_gen(args: argparse.Namespace) -> int:
     src = require_src(args.workdir)
     apply_branding(src)
@@ -688,7 +713,7 @@ def cmd_gen(args: argparse.Namespace) -> int:
     grey_android_palette(src)
     out = src / OUT_REL
     out.mkdir(parents=True, exist_ok=True)
-    wanted = args.args.read_text(encoding="utf-8")
+    wanted = override_gn_args(args.args.read_text(encoding="utf-8"), args.set or [])
     target = out / "args.gn"
     # Rewriting identical args would bump the mtime and force a full regen.
     if not target.exists() or target.read_text(encoding="utf-8") != wanted:
@@ -1286,6 +1311,9 @@ def parse_args(argv: list[str] | None) -> argparse.Namespace:
     p = sub.add_parser("gen", parents=[common], help="write out/Default/args.gn and run gn gen")
     p.add_argument("--args", type=Path, default=ARGS_GN,
                    help="GN args file to use (default: args.gn; Android: args.android.gn)")
+    p.add_argument("--set", action="append", metavar="KEY=VALUE",
+                   help="replace one arg from the file, in GN syntax, e.g. "
+                        "--set 'target_cpu=\"arm\"' (repeatable)")
 
     p = sub.add_parser("compile", parents=[common], help="build with ninja")
     p.add_argument("targets", nargs="*", default=["chrome"])
