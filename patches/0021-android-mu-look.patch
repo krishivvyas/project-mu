@@ -13,7 +13,9 @@ look and its sessions are built from Android's own pieces:
     ic_google_logo) for every search engine instead of the engine's logo,
     which is never fetched; no shortcut tiles unless turned on in the New Tab
     page's customize menu; and the inkan seal, Return to Mu: held down, it
-    closes every tab and clears the session, as on desktop.
+    closes every tab and clears the session, as on desktop. It moves like
+    desktop's too: ink fills it from the bottom while held, its impression
+    is stamped onto the dissolving page, and the fresh page settles in.
   * Each start is a new session (ichi-go ichi-e, 0004): Android has no
     moment when the last window closes, so when Mu's process starts again
     (swiped away from Recents, or stopped by Android) the last session's
@@ -184,11 +186,19 @@ index d062acb..0c11b03 100644
          mView =
                  new AutoPipPermissionDialogView(
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
-index fe4dc1a..8559f60 100644
+index fe4dc1a..f5a45fd 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
-@@ -12,11 +12,17 @@ import android.graphics.Bitmap;
+@@ -6,17 +6,30 @@ package org.chromium.chrome.browser.ntp;
+ 
+ import static org.chromium.build.NullUtil.assumeNonNull;
+ 
++import android.animation.ValueAnimator;
+ import android.app.Activity;
+ import android.content.Context;
+ import android.graphics.Bitmap;
  import android.graphics.Canvas;
++import android.graphics.Color;
  import android.graphics.Point;
  import android.graphics.Rect;
 +import android.graphics.Typeface;
@@ -196,16 +206,21 @@ index fe4dc1a..8559f60 100644
  import android.os.SystemClock;
 +import android.util.TypedValue;
 +import android.view.Gravity;
++import android.view.HapticFeedbackConstants;
  import android.view.LayoutInflater;
  import android.view.MotionEvent;
  import android.view.View;
  import android.view.ViewGroup;
++import android.view.animation.AccelerateInterpolator;
++import android.view.animation.DecelerateInterpolator;
++import android.view.animation.PathInterpolator;
++import android.widget.FrameLayout;
 +import android.widget.LinearLayout;
 +import android.widget.TextView;
  
  import androidx.annotation.ColorInt;
  import androidx.annotation.Px;
-@@ -74,6 +80,10 @@ import org.chromium.chrome.browser.omnibox.voice.VoiceRecognitionHandler;
+@@ -74,6 +87,10 @@ import org.chromium.chrome.browser.omnibox.voice.VoiceRecognitionHandler;
  import org.chromium.chrome.browser.omnibox.voice.VoiceRecognitionIntentHandler;
  import org.chromium.chrome.browser.privacy.settings.PrivacyPreferencesManagerImpl;
  import org.chromium.chrome.browser.profiles.Profile;
@@ -216,7 +231,7 @@ index fe4dc1a..8559f60 100644
  import org.chromium.chrome.browser.readaloud.ReadAloudController;
  import org.chromium.chrome.browser.readaloud.ReadAloudController.Entrypoint;
  import org.chromium.chrome.browser.search_engines.TemplateUrlServiceFactory;
-@@ -90,6 +100,8 @@ import org.chromium.chrome.browser.tab.TabHidingType;
+@@ -90,6 +107,8 @@ import org.chromium.chrome.browser.tab.TabHidingType;
  import org.chromium.chrome.browser.tab.TabObserver;
  import org.chromium.chrome.browser.tab.TabSelectionType;
  import org.chromium.chrome.browser.tab_ui.InvalidationAwareThumbnailProvider;
@@ -225,7 +240,7 @@ index fe4dc1a..8559f60 100644
  import org.chromium.chrome.browser.tabmodel.TabModelSelector;
  import org.chromium.chrome.browser.tasks.HomeSurfaceTracker;
  import org.chromium.chrome.browser.toolbar.top.Toolbar;
-@@ -126,8 +138,10 @@ import org.chromium.ui.base.DeviceFormFactor;
+@@ -126,8 +145,10 @@ import org.chromium.ui.base.DeviceFormFactor;
  import org.chromium.ui.base.WindowAndroid;
  import org.chromium.ui.edge_to_edge.EdgeToEdgePadAdjuster;
  import org.chromium.ui.modaldialog.ModalDialogManager;
@@ -236,7 +251,7 @@ index fe4dc1a..8559f60 100644
  import java.util.List;
  import java.util.function.Supplier;
  
-@@ -619,6 +633,8 @@ public class NewTabPage
+@@ -619,6 +640,8 @@ public class NewTabPage
                  mFeedSurfaceProvider.getUiConfig(),
                  lifecycleDispatcher);
  
@@ -245,7 +260,7 @@ index fe4dc1a..8559f60 100644
          sTotalCount++;
          NewTabPageUma.recordSimultaneousNtpCount(sTotalCount);
  
-@@ -946,9 +962,127 @@ public class NewTabPage
+@@ -946,9 +969,283 @@ public class NewTabPage
          return isInSingleUrlBarMode(mIsLff);
      }
  
@@ -253,27 +268,60 @@ index fe4dc1a..8559f60 100644
 +    // (installer/mu-newtab): held until its ink sets, it closes every tab, clears this session's
 +    // browsing data (passwords stay) and leaves one fresh New Tab page. A tap only says how.
 +    // Screen reader users hold it with a long press (double-tap and hold).
++    //
++    // The motion follows desktop's newtab.css: while held, inkan red fills the seal from the
++    // bottom and the glyph turns to sumi; once set, a large impression is pressed onto the page
++    // as the page dissolves, and the fresh page's ink settles back in. With animations turned
++    // off in Android's settings, the seal fills at once and the page is simply replaced.
 +    private static final long MU_SEAL_HOLD_MS = 1100; // as on desktop (newtab.js)
 +    private static final long MU_SEAL_TAP_MS = 300;
-+    private static final float MU_SEAL_REST_ALPHA = 0.85f;
++    private static final long MU_SEAL_RELEASE_MS = 300;
++    private static final long MU_STAMP_MS = 900;
++    private static final long MU_DISSOLVE_MS = 700;
++    private static final long MU_SETTLE_MS = 1100;
++    private static final float MU_SEAL_REST_ALPHA = 0.6f;
++    private static final int MU_INKAN = 0xFFDC2626;
++    private static final int MU_WASHI = 0xFFE2E8F0;
++    private static final int MU_SUMI = 0xFF0B0D10;
++
++    /** Set just before Return to Mu opens the fresh page, so that page settles in. */
++    private static boolean sMuSettleNextPage;
 +
 +    private void addReturnToMuSeal(
 +            Activity activity, TabModelSelector tabModelSelector, Profile profile) {
 +        float density = activity.getResources().getDisplayMetrics().density;
 +        int size = Math.round(56 * density);
-+        GradientDrawable ink = new GradientDrawable();
-+        ink.setColor(0xFFDC2626); // inkan red
-+        ink.setCornerRadius(12 * density);
++        boolean animate = ValueAnimator.areAnimatorsEnabled();
 +
-+        TextView seal = new TextView(activity);
-+        seal.setBackground(ink);
-+        seal.setText(R.string.mu_seal_glyph);
-+        seal.setTextColor(0xFFE2E8F0); // washi
-+        seal.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
-+        seal.setTypeface(Typeface.SERIF, Typeface.BOLD);
-+        seal.setGravity(Gravity.CENTER);
++        GradientDrawable outline = new GradientDrawable();
++        outline.setColor(Color.TRANSPARENT);
++        outline.setStroke(Math.round(1.5f * density), MU_INKAN);
++        outline.setCornerRadius(12 * density);
++
++        FrameLayout seal = new FrameLayout(activity);
++        seal.setBackground(outline);
++        seal.setClipToOutline(true);
 +        seal.setAlpha(MU_SEAL_REST_ALPHA);
++        seal.setClickable(true);
++        seal.setFocusable(true);
 +        seal.setContentDescription(activity.getString(R.string.mu_return_to_mu));
++
++        // The ink: grows up from the bottom edge while the seal is held.
++        View ink = new View(activity);
++        ink.setBackgroundColor(MU_INKAN);
++        ink.setScaleY(0f);
++        seal.addView(ink, new FrameLayout.LayoutParams(size, size));
++        ink.setPivotX(size / 2f);
++        ink.setPivotY(size);
++
++        TextView glyph = new TextView(activity);
++        glyph.setText(R.string.mu_seal_glyph);
++        glyph.setTextColor(MU_INKAN);
++        glyph.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28);
++        glyph.setTypeface(Typeface.SERIF, Typeface.BOLD);
++        glyph.setGravity(Gravity.CENTER);
++        glyph.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
++        seal.addView(glyph, new FrameLayout.LayoutParams(size, size));
 +
 +        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(size, size);
 +        params.gravity = Gravity.CENTER_HORIZONTAL;
@@ -281,35 +329,81 @@ index fe4dc1a..8559f60 100644
 +        params.bottomMargin = Math.round(24 * density);
 +        mNewTabPageLayout.addView(seal, params);
 +
-+        Runnable returnToMu = () -> returnToMu(tabModelSelector, profile);
++        // The page Return to Mu just opened: let the ink settle back in.
++        if (sMuSettleNextPage) {
++            sMuSettleNextPage = false;
++            if (animate) {
++                mNewTabPageLayout.setAlpha(0f);
++                mNewTabPageLayout
++                        .animate()
++                        .alpha(1f)
++                        .setDuration(MU_SETTLE_MS)
++                        .setInterpolator(new DecelerateInterpolator())
++                        .start();
++            }
++        }
++
++        boolean[] stamped = {false};
++        Runnable turnGlyph = () -> glyph.setTextColor(MU_SUMI);
++        Runnable stamp =
++                () -> {
++                    if (stamped[0]) return;
++                    stamped[0] = true;
++                    seal.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
++                    ink.animate().cancel();
++                    ink.setScaleY(1f);
++                    glyph.setTextColor(MU_SUMI);
++                    seal.setAlpha(1f);
++                    pressAndReturn(activity, tabModelSelector, profile, animate);
++                };
++        Runnable release =
++                () -> {
++                    if (stamped[0]) return;
++                    seal.removeCallbacks(stamp);
++                    seal.removeCallbacks(turnGlyph);
++                    glyph.setTextColor(MU_INKAN);
++                    ink.animate()
++                            .scaleY(0f)
++                            .setDuration(animate ? MU_SEAL_RELEASE_MS : 0)
++                            .setInterpolator(new DecelerateInterpolator())
++                            .start();
++                    seal.animate().alpha(MU_SEAL_REST_ALPHA).setDuration(200).start();
++                };
++
 +        long[] pressedAt = {0};
 +        seal.setOnTouchListener(
 +                (view, event) -> {
 +                    switch (event.getActionMasked()) {
 +                        case MotionEvent.ACTION_DOWN:
++                            if (stamped[0]) return true;
 +                            pressedAt[0] = SystemClock.uptimeMillis();
-+                            view.animate()
-+                                    .alpha(1f)
-+                                    .scaleX(0.9f)
-+                                    .scaleY(0.9f)
-+                                    .setDuration(MU_SEAL_HOLD_MS)
-+                                    .start();
-+                            view.postDelayed(returnToMu, MU_SEAL_HOLD_MS);
++                            // Keep the page from scrolling away under a held finger.
++                            mNewTabPageLayout.requestDisallowInterceptTouchEvent(true);
++                            seal.animate().alpha(1f).setDuration(150).start();
++                            if (animate) {
++                                ink.animate()
++                                        .scaleY(1f)
++                                        .setDuration(MU_SEAL_HOLD_MS)
++                                        .setInterpolator(
++                                                new PathInterpolator(0.4f, 0f, 0.9f, 0.6f))
++                                        .start();
++                                view.postDelayed(turnGlyph, MU_SEAL_HOLD_MS / 2);
++                            } else {
++                                ink.setScaleY(1f);
++                                glyph.setTextColor(MU_SUMI);
++                            }
++                            view.postDelayed(stamp, MU_SEAL_HOLD_MS);
 +                            return true;
 +                        case MotionEvent.ACTION_UP:
 +                        case MotionEvent.ACTION_CANCEL:
-+                            view.removeCallbacks(returnToMu);
-+                            view.animate()
-+                                    .alpha(MU_SEAL_REST_ALPHA)
-+                                    .scaleX(1f)
-+                                    .scaleY(1f)
-+                                    .setDuration(150)
-+                                    .start();
-+                            if (event.getActionMasked() == MotionEvent.ACTION_UP
-+                                    && SystemClock.uptimeMillis() - pressedAt[0]
-+                                            < MU_SEAL_TAP_MS) {
-+                                view.performClick();
-+                            }
++                            mNewTabPageLayout.requestDisallowInterceptTouchEvent(false);
++                            boolean tap =
++                                    event.getActionMasked() == MotionEvent.ACTION_UP
++                                            && !stamped[0]
++                                            && SystemClock.uptimeMillis() - pressedAt[0]
++                                                    < MU_SEAL_TAP_MS;
++                            release.run();
++                            if (tap) view.performClick();
 +                            return true;
 +                        default:
 +                            return true;
@@ -322,27 +416,104 @@ index fe4dc1a..8559f60 100644
 +                                        R.string.mu_return_to_mu_hint,
 +                                        Toast.LENGTH_SHORT)
 +                                .show());
++        // Reached by screen readers (double-tap and hold), which do not send touches.
 +        seal.setOnLongClickListener(
 +                view -> {
-+                    returnToMu.run();
++                    stamp.run();
 +                    return true;
 +                });
 +    }
 +
++    /**
++     * Presses the seal's impression onto the page while the page dissolves, then returns to Mu.
++     * The work happens after the motion, outside the touch that started it, so the page that
++     * holds the seal is never closed while it is still handling that touch.
++     */
++    private void pressAndReturn(
++            Activity activity,
++            TabModelSelector tabModelSelector,
++            Profile profile,
++            boolean animate) {
++        Runnable returnToMu = () -> returnToMu(tabModelSelector, profile);
++        ViewGroup content = activity.findViewById(android.R.id.content);
++        if (!animate || content == null) {
++            mNewTabPageLayout.post(returnToMu);
++            return;
++        }
++        stampImpression(activity, content, returnToMu);
++    }
++
++    private void stampImpression(Activity activity, ViewGroup content, Runnable returnToMu) {
++        float density = activity.getResources().getDisplayMetrics().density;
++        int size = Math.round(150 * density);
++
++        GradientDrawable border = new GradientDrawable();
++        border.setColor(Color.TRANSPARENT);
++        border.setStroke(Math.round(6 * density), MU_INKAN);
++        border.setCornerRadius(12 * density);
++        TextView impression = new TextView(activity);
++        impression.setBackground(border);
++        impression.setText(R.string.mu_seal_glyph);
++        impression.setTextColor(MU_INKAN);
++        impression.setTextSize(TypedValue.COMPLEX_UNIT_SP, 84);
++        impression.setTypeface(Typeface.SERIF, Typeface.BOLD);
++        impression.setGravity(Gravity.CENTER);
++        impression.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
++        impression.setAlpha(0f);
++        impression.setScaleX(1.6f);
++        impression.setScaleY(1.6f);
++        impression.setRotation(-4f);
++        content.addView(
++                impression, new FrameLayout.LayoutParams(size, size, Gravity.CENTER));
++
++        mNewTabPageLayout
++                .animate()
++                .alpha(0f)
++                .setDuration(MU_DISSOLVE_MS)
++                .setInterpolator(new AccelerateInterpolator())
++                .start();
++        impression
++                .animate()
++                .alpha(0.9f)
++                .scaleX(1f)
++                .scaleY(1f)
++                .setDuration(MU_STAMP_MS)
++                .setInterpolator(new PathInterpolator(0.2f, 0.9f, 0.3f, 1f))
++                .withEndAction(
++                        () -> {
++                            returnToMu.run();
++                            // The ink dissolves as the fresh page settles in beneath it.
++                            impression
++                                    .animate()
++                                    .alpha(0f)
++                                    .setDuration(MU_DISSOLVE_MS)
++                                    .withEndAction(() -> content.removeView(impression))
++                                    .start();
++                        })
++                .start();
++    }
++
 +    private static void returnToMu(TabModelSelector tabModelSelector, Profile profile) {
++        // Kage tabs are left alone, as on desktop. The tabs to close are taken before the fresh
++        // page opens, so it can never be among them.
++        TabModel regular = tabModelSelector.getModel(/* incognito= */ false);
++        List<Tab> others = new ArrayList<>();
++        for (int i = 0; i < regular.getCount(); i++) {
++            Tab tab = regular.getTabAt(i);
++            if (tab != null) others.add(tab);
++        }
 +        // Open the fresh page first, so the tab list never runs empty.
++        sMuSettleNextPage = true;
 +        Tab fresh =
 +                tabModelSelector.openNewTab(
 +                        new LoadUrlParams(UrlConstants.NTP_URL),
 +                        TabLaunchType.FROM_CHROME_UI,
 +                        /* parent= */ null,
 +                        /* incognito= */ false);
-+        // Kage tabs are left alone, as on desktop.
-+        TabModel regular = tabModelSelector.getModel(/* incognito= */ false);
-+        List<Tab> others = new ArrayList<>();
-+        for (int i = 0; i < regular.getCount(); i++) {
-+            Tab tab = regular.getTabAt(i);
-+            if (tab != null && tab != fresh) others.add(tab);
++        if (fresh == null) {
++            // Nothing was opened, so nothing is closed or cleared either.
++            sMuSettleNextPage = false;
++            return;
 +        }
 +        // Close the tabs first, so no page can write anything back afterwards.
 +        if (!others.isEmpty()) {

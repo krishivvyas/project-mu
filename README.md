@@ -57,6 +57,8 @@ upstream Chromium already tests.
 | `0018` mu.exe | The browser ships as `mu.exe`. Chromium finds and checks its own executable by name (the renderer code-signing mitigation, Task Manager's sampling, notifications, web-app shortcuts, start at login), so those use Mu's name. |
 | `0019` quiet toolbar | Forward appears only after going back, the menu button is an ensō instead of three dots, there is no divider before it, and the address rests in the middle of the bar (it moves left while you edit). |
 | `0020` no Gemini | Gemini in Chrome (glic) is off: no AI assistant button, panel or background extension. `args.gn` also turns off Chromium's experimental field trials, so features like contextual tasks and AI Mode stay off. |
+| `0021` Mu on Android | Sumi colours, Mu's name, Mu's New Tab page with the inkan seal (held, it fills with ink and stamps the page), a new session on every start, the ensō menu button, no first-run screens. |
+| `0022` Kage on Android | The Kage New Tab page shows Mu's mark (an inkan ensō around 影) with a serif heading, washi text and a kiri cookie card with an inkan edge; Chromium's hat-and-glasses icon becomes the Kage ring everywhere (menus, tab switcher, notifications, address bar, launcher shortcut). |
 
 The product name and logos are not patches: `build.py gen` copies the files in
 `branding/src/` (icons, logos, `BRANDING`) over the checkout and renames
@@ -433,6 +435,7 @@ like ink dissolving, not like "Closing 12 tabs…".
 | ✅ | `0018` `mu.exe` instead of `chrome.exe` |
 | ✅ | `0020` no Gemini in Chrome (glic); experimental field trials off |
 | ✅ | `0021` Mu on Android: Sumi colours, Kage, Mu's name everywhere, Mu's New Tab page and seal, a new session on every start, ensō menu button, no first run |
+| ⬜ | `0022` Kage on Android: Mu's Kage mark, icons and page styling instead of Chromium's Incognito look |
 
 ---
 

@@ -1,0 +1,92 @@
+Project Mu: Kage on Android
+
+Kage (影, shadow) is Mu's private mode; build.py gen renames Incognito in
+the strings. Desktop gives Kage its own look (0017), and this does the same
+on Android, so a Kage tab is no longer Chromium's Incognito with a new name:
+
+  * The Kage New Tab page shows Mu's mark, an inkan ensō around 影 (the
+    branding overlay replaces incognito_splash.png), in its own colours
+    instead of tinted white; the heading is set in Mu's display face and the
+    text in washi; the cookie card is kiri with an inkan edge, as on desktop.
+  * Everywhere else Chromium shows its hat-and-glasses icon (menus, tab
+    switcher, notifications, address bar, launcher shortcut) the overlay
+    puts desktop's Kage tab icon: an inkan ring with its left half in shadow.
+
+The page's background and Kage's toolbar already come from the Sumi dark
+surfaces (build.py grey_android_palette).
+
+diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/IncognitoDescriptionView.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/IncognitoDescriptionView.java
+index d76fc6e..4b3ef7b 100644
+--- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/IncognitoDescriptionView.java
++++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/IncognitoDescriptionView.java
+@@ -7,6 +7,10 @@ package org.chromium.chrome.browser.ntp;
+ import static org.chromium.ui.base.ViewUtils.dpToPx;
+ 
+ import android.content.Context;
++import android.graphics.Typeface;
++import android.graphics.drawable.Drawable;
++import android.graphics.drawable.GradientDrawable;
++import android.graphics.drawable.LayerDrawable;
+ import android.text.SpannableString;
+ import android.text.method.LinkMovementMethod;
+ import android.text.style.ForegroundColorSpan;
+@@ -141,9 +145,47 @@ public class IncognitoDescriptionView extends LinearLayout {
+                 };
+         mBulletpointsContainer = findViewById(R.id.new_tab_incognito_bulletpoints_container);
+ 
++        applyKageLook();
+         adjustView();
+     }
+ 
++    // Project Mu: Kage, Mu's private mode, looks like desktop's Kage page (patch 0017): Mu's mark
++    // (an inkan ensō around 影, from the branding overlay) in its own colours rather than tinted,
++    // a heading in Mu's display face, washi text, and the cookie card in kiri with an inkan edge.
++    private static final int KAGE_WASHI = 0xFFE2E8F0;
++    private static final int KAGE_KIRI = 0xFF14161A;
++    private static final int KAGE_KIRI_EDGE = 0xFF26292F;
++    private static final int KAGE_INKAN = 0xFFDC2626;
++
++    private void applyKageLook() {
++        mIcon.setImageTintList(null);
++        mHeader.setTypeface(Typeface.create(Typeface.SERIF, Typeface.NORMAL));
++        mHeader.setLetterSpacing(0.02f);
++        mHeader.setTextColor(KAGE_WASHI);
++        for (TextView paragraph : mParagraphs) paragraph.setTextColor(KAGE_WASHI);
++    }
++
++    private static Drawable kageCardBackground(Context context) {
++        float radius = dpToPx(context, 6);
++        GradientDrawable edge = new GradientDrawable();
++        edge.setColor(KAGE_INKAN);
++        edge.setCornerRadius(radius);
++        GradientDrawable card = new GradientDrawable();
++        card.setColor(KAGE_KIRI);
++        card.setStroke(Math.max(1, dpToPx(context, 1)), KAGE_KIRI_EDGE);
++        card.setCornerRadius(radius);
++        LayerDrawable background = new LayerDrawable(new Drawable[] {edge, card});
++        // The inkan edge shows 3dp wide along the start side, as on desktop.
++        int inset = dpToPx(context, 3);
++        if (context.getResources().getConfiguration().getLayoutDirection()
++                == View.LAYOUT_DIRECTION_RTL) {
++            background.setLayerInset(1, 0, 0, inset, 0);
++        } else {
++            background.setLayerInset(1, inset, 0, 0, 0);
++        }
++        return background;
++    }
++
+     @Override
+     public void onMeasure(int widthMeasureSpec, int heightMeasureSpec) {
+         // View#onConfigurationChanged() doesn't get called when resizing this view (e.g. in
+@@ -462,6 +504,11 @@ public class IncognitoDescriptionView extends LinearLayout {
+         @Nullable ViewGroup cookieControlsCard = findViewById(R.id.tracking_protection_card);
+         // Still null - not inflated yet.
+         if (cookieControlsCard == null) return;
++        // Project Mu: the kiri card with an inkan edge, set once.
++        if (cookieControlsCard.getTag(R.id.tracking_protection_card) == null) {
++            cookieControlsCard.setTag(R.id.tracking_protection_card, Boolean.TRUE);
++            cookieControlsCard.setBackground(kageCardBackground(getContext()));
++        }
+         if (mWidthDp <= WIDE_LAYOUT_THRESHOLD_DP) {
+             // Portrait
+             cookieControlsCard.getLayoutParams().width = LinearLayout.LayoutParams.MATCH_PARENT;
