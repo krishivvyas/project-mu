@@ -186,7 +186,7 @@ index d062acb..0c11b03 100644
          mView =
                  new AutoPipPermissionDialogView(
 diff --git a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
-index fe4dc1a..f5a45fd 100644
+index fe4dc1a..8fc3c03 100644
 --- a/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
 +++ b/chrome/android/java/src/org/chromium/chrome/browser/ntp/NewTabPage.java
 @@ -6,17 +6,30 @@ package org.chromium.chrome.browser.ntp;
@@ -220,18 +220,17 @@ index fe4dc1a..f5a45fd 100644
  
  import androidx.annotation.ColorInt;
  import androidx.annotation.Px;
-@@ -74,6 +87,10 @@ import org.chromium.chrome.browser.omnibox.voice.VoiceRecognitionHandler;
+@@ -74,6 +87,9 @@ import org.chromium.chrome.browser.omnibox.voice.VoiceRecognitionHandler;
  import org.chromium.chrome.browser.omnibox.voice.VoiceRecognitionIntentHandler;
  import org.chromium.chrome.browser.privacy.settings.PrivacyPreferencesManagerImpl;
  import org.chromium.chrome.browser.profiles.Profile;
 +import org.chromium.chrome.browser.browsing_data.BrowsingDataBridge;
 +import org.chromium.chrome.browser.browsing_data.BrowsingDataType;
 +import org.chromium.chrome.browser.browsing_data.TimePeriod;
-+import org.chromium.chrome.browser.tab.TabLaunchType;
  import org.chromium.chrome.browser.readaloud.ReadAloudController;
  import org.chromium.chrome.browser.readaloud.ReadAloudController.Entrypoint;
  import org.chromium.chrome.browser.search_engines.TemplateUrlServiceFactory;
-@@ -90,6 +107,8 @@ import org.chromium.chrome.browser.tab.TabHidingType;
+@@ -90,6 +106,8 @@ import org.chromium.chrome.browser.tab.TabHidingType;
  import org.chromium.chrome.browser.tab.TabObserver;
  import org.chromium.chrome.browser.tab.TabSelectionType;
  import org.chromium.chrome.browser.tab_ui.InvalidationAwareThumbnailProvider;
@@ -240,7 +239,13 @@ index fe4dc1a..f5a45fd 100644
  import org.chromium.chrome.browser.tabmodel.TabModelSelector;
  import org.chromium.chrome.browser.tasks.HomeSurfaceTracker;
  import org.chromium.chrome.browser.toolbar.top.Toolbar;
-@@ -126,8 +145,10 @@ import org.chromium.ui.base.DeviceFormFactor;
+@@ -121,13 +139,16 @@ import org.chromium.components.search_engines.TemplateUrlService;
+ import org.chromium.components.search_engines.TemplateUrlService.TemplateUrlServiceObserver;
+ import org.chromium.content_public.browser.LoadUrlParams;
+ import org.chromium.content_public.browser.NavigationController;
++import org.chromium.content_public.browser.WebContents;
+ import org.chromium.ui.base.ActivityResultTracker;
+ import org.chromium.ui.base.DeviceFormFactor;
  import org.chromium.ui.base.WindowAndroid;
  import org.chromium.ui.edge_to_edge.EdgeToEdgePadAdjuster;
  import org.chromium.ui.modaldialog.ModalDialogManager;
@@ -260,7 +265,7 @@ index fe4dc1a..f5a45fd 100644
          sTotalCount++;
          NewTabPageUma.recordSimultaneousNtpCount(sTotalCount);
  
-@@ -946,9 +969,283 @@ public class NewTabPage
+@@ -946,9 +969,280 @@ public class NewTabPage
          return isInSingleUrlBarMode(mIsLff);
      }
  
@@ -283,9 +288,6 @@ index fe4dc1a..f5a45fd 100644
 +    private static final int MU_INKAN = 0xFFDC2626;
 +    private static final int MU_WASHI = 0xFFE2E8F0;
 +    private static final int MU_SUMI = 0xFF0B0D10;
-+
-+    /** Set just before Return to Mu opens the fresh page, so that page settles in. */
-+    private static boolean sMuSettleNextPage;
 +
 +    private void addReturnToMuSeal(
 +            Activity activity, TabModelSelector tabModelSelector, Profile profile) {
@@ -329,22 +331,16 @@ index fe4dc1a..f5a45fd 100644
 +        params.bottomMargin = Math.round(24 * density);
 +        mNewTabPageLayout.addView(seal, params);
 +
-+        // The page Return to Mu just opened: let the ink settle back in.
-+        if (sMuSettleNextPage) {
-+            sMuSettleNextPage = false;
-+            if (animate) {
-+                mNewTabPageLayout.setAlpha(0f);
-+                mNewTabPageLayout
-+                        .animate()
-+                        .alpha(1f)
-+                        .setDuration(MU_SETTLE_MS)
-+                        .setInterpolator(new DecelerateInterpolator())
-+                        .start();
-+            }
-+        }
-+
 +        boolean[] stamped = {false};
 +        Runnable turnGlyph = () -> glyph.setTextColor(MU_SUMI);
++        // This page stays as the fresh one, so its seal is made ready for the next time.
++        Runnable resetSeal =
++                () -> {
++                    stamped[0] = false;
++                    ink.setScaleY(0f);
++                    glyph.setTextColor(MU_INKAN);
++                    seal.setAlpha(MU_SEAL_REST_ALPHA);
++                };
 +        Runnable stamp =
 +                () -> {
 +                    if (stamped[0]) return;
@@ -354,7 +350,7 @@ index fe4dc1a..f5a45fd 100644
 +                    ink.setScaleY(1f);
 +                    glyph.setTextColor(MU_SUMI);
 +                    seal.setAlpha(1f);
-+                    pressAndReturn(activity, tabModelSelector, profile, animate);
++                    pressAndReturn(activity, tabModelSelector, profile, animate, resetSeal);
 +                };
 +        Runnable release =
 +                () -> {
@@ -433,8 +429,13 @@ index fe4dc1a..f5a45fd 100644
 +            Activity activity,
 +            TabModelSelector tabModelSelector,
 +            Profile profile,
-+            boolean animate) {
-+        Runnable returnToMu = () -> returnToMu(tabModelSelector, profile);
++            boolean animate,
++            Runnable resetSeal) {
++        Runnable returnToMu =
++                () -> {
++                    returnToMu(tabModelSelector, profile);
++                    resetSeal.run();
++                };
 +        ViewGroup content = activity.findViewById(android.R.id.content);
 +        if (!animate || content == null) {
 +            mNewTabPageLayout.post(returnToMu);
@@ -482,7 +483,13 @@ index fe4dc1a..f5a45fd 100644
 +                .withEndAction(
 +                        () -> {
 +                            returnToMu.run();
-+                            // The ink dissolves as the fresh page settles in beneath it.
++                            // The ink dissolves as the page, now fresh, settles in beneath it.
++                            mNewTabPageLayout
++                                    .animate()
++                                    .alpha(1f)
++                                    .setDuration(MU_SETTLE_MS)
++                                    .setInterpolator(new DecelerateInterpolator())
++                                    .start();
 +                            impression
 +                                    .animate()
 +                                    .alpha(0f)
@@ -493,28 +500,23 @@ index fe4dc1a..f5a45fd 100644
 +                .start();
 +    }
 +
-+    private static void returnToMu(TabModelSelector tabModelSelector, Profile profile) {
-+        // Kage tabs are left alone, as on desktop. The tabs to close are taken before the fresh
-+        // page opens, so it can never be among them.
++    /**
++     * This page becomes the one fresh page: every other tab closes, its own back history goes and
++     * the session's data is cleared. Keeping this tab, rather than opening a new one, means no new
++     * page has to start up mid-reset; a freshly opened tab whose renderer had not yet finished
++     * starting was shown "Aw, Snap!" instead of the New Tab page.
++     */
++    private void returnToMu(TabModelSelector tabModelSelector, Profile profile) {
++        if (mTab.isDestroyed()) return;
++        // Kage tabs are left alone, as on desktop.
 +        TabModel regular = tabModelSelector.getModel(/* incognito= */ false);
 +        List<Tab> others = new ArrayList<>();
 +        for (int i = 0; i < regular.getCount(); i++) {
 +            Tab tab = regular.getTabAt(i);
-+            if (tab != null) others.add(tab);
++            if (tab != null && tab != mTab) others.add(tab);
 +        }
-+        // Open the fresh page first, so the tab list never runs empty.
-+        sMuSettleNextPage = true;
-+        Tab fresh =
-+                tabModelSelector.openNewTab(
-+                        new LoadUrlParams(UrlConstants.NTP_URL),
-+                        TabLaunchType.FROM_CHROME_UI,
-+                        /* parent= */ null,
-+                        /* incognito= */ false);
-+        if (fresh == null) {
-+            // Nothing was opened, so nothing is closed or cleared either.
-+            sMuSettleNextPage = false;
-+            return;
-+        }
++        WebContents webContents = mTab.getWebContents();
++        if (webContents != null) webContents.getNavigationController().clearHistory();
 +        // Close the tabs first, so no page can write anything back afterwards.
 +        if (!others.isEmpty()) {
 +            regular.getTabRemover()

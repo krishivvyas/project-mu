@@ -527,6 +527,16 @@ STRING_OVERRIDES = {
         # Kage (private window) page heading; "You've gone Kage" reads oddly.
         "IDS_NEW_TAB_OTR_TITLE": "You’re in Kage",                    # "You’ve gone Incognito"
         "IDS_NEW_TAB_OTR_HEADING": "You’re in Kage",
+        # Mu ships no Google services, so the page doesn't single Google out.
+        "IDS_NEW_TAB_OTR_SUBTITLE":                                   # desktop
+            "Others who use this device won’t see your activity, so you can browse "
+            "more privately. This won’t change how data is collected by websites you "
+            "visit and the services they use. Downloads and bookmarks will be saved.",
+        "IDS_NEW_TAB_OTR_SUBTITLE_WITH_READING_LIST":                 # Android
+            "Others who use this device won’t see your activity, so you can browse "
+            "more privately. This won’t change how data is collected by websites you "
+            "visit and the services they use. Downloads, bookmarks and reading list "
+            "items will be saved.",
     },
     Path("chrome") / "app" / "settings_strings.grdp": {
         "IDS_SETTINGS_PEOPLE": "Profile",                           # "You and Google"
