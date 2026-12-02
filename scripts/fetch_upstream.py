@@ -31,7 +31,7 @@ from pathlib import Path, PurePosixPath
 
 DASH_URL = (
     "https://chromiumdash.appspot.com/fetch_releases"
-    "?channel={channel}&platform={platform}&num=1"
+    "?channel={channel}&platform={platform}&num=10"
 )
 TARBALL_URL = (
     "https://commondatastorage.googleapis.com/chromium-browser-official/"
@@ -143,11 +143,21 @@ def fetch_json(what: str, url: str):
         raise FetchError(f"{what}: response was not JSON ({e})") from e
 
 
+def version_key(version: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in version.split("."))
+
+
 def version_from_dash(channel: str, platform: str) -> str:
     releases = fetch_json("Chromium Dash", DASH_URL.format(channel=channel, platform=platform))
-    if not isinstance(releases, list) or not releases or not isinstance(releases[0], dict):
+    if not isinstance(releases, list):
+        releases = []
+    # Dash does not always list the newest release first (in December 2026 it put
+    # 158.0.8127.91 above 159), so take the highest version it returns.
+    versions = [str(r.get("version", "")) for r in releases if isinstance(r, dict)]
+    versions = [v for v in versions if VERSION_RE.match(v)]
+    if not versions:
         raise FetchError(f"Chromium Dash returned no {channel}/{platform} releases")
-    return str(releases[0].get("version", ""))
+    return max(versions, key=version_key)
 
 
 def version_from_versionhistory(channel: str, platform: str) -> str:
@@ -161,8 +171,11 @@ def version_from_versionhistory(channel: str, platform: str) -> str:
 
 
 def resolve_version(channel: str, platform: str) -> str:
-    """Latest version from Chromium Dash, falling back to Google's VersionHistory API."""
+    """Latest version, asking both Chromium Dash and Google's VersionHistory API and
+    taking the higher answer: either can lag behind or list an older release first,
+    and building an older Chromium than the patches target fails at the patch step."""
     errors = []
+    found = {}
     for source, lookup in (("Chromium Dash", version_from_dash),
                            ("VersionHistory API", version_from_versionhistory)):
         try:
@@ -172,13 +185,15 @@ def resolve_version(channel: str, platform: str) -> str:
             errors.append(str(e))
             continue
         if VERSION_RE.match(version):
-            if errors:
-                log(f"using {source} instead")
-            return version
+            log(f"{source}: {version}")
+            found[source] = version
+            continue
         msg = f"{source} returned an unexpected version: {version!r}"
         log(f"warning: {msg}")
         errors.append(msg)
-    raise FetchError("could not resolve the latest version: " + "; ".join(errors))
+    if not found:
+        raise FetchError("could not resolve the latest version: " + "; ".join(errors))
+    return max(found.values(), key=version_key)
 
 
 def remote_size(url: str) -> int:
