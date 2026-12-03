@@ -186,6 +186,7 @@ always points at the newest build. Releases up to `r6` used the single name
 | `project-mu-windows-x64-portable.zip` | Windows 10/11 x64. Unzip and run `project-mu-<version>\mu.exe` |
 | `project-mu-android-arm64.apk` | Android 10+, 64-bit ARM phones. Only present once Android signing is set up |
 | `project-mu-android-arm32.apk` | Android 10+, 32-bit ARM: older and Android Go phones that can't run the arm64 APK. Only present once Android signing is set up |
+| `project-mu-android-x86_64.apk` | Android 10+, x86_64: the Android Studio emulator on x86 PCs (which can't run the arm64 APK's web pages under ARM translation) and x86 Chromebooks. Only present once Android signing is set up |
 
 Check a download in PowerShell (the two hashes must match):
 
@@ -350,11 +351,12 @@ in `src/.mu/`, so reruns never apply anything twice.
   one-day artifact for the next stage. Eight stages are defined. To allow more,
   copy the last stage block in `build-chromium.yml`, bump its number, move
   `last: true` to it, and add it to the release job's `needs`.
-- **Android:** two more chains of eight stages run in parallel on
+- **Android:** three more chains of eight stages run in parallel on
   `ubuntu-24.04`, each building `chrome_public_apk` from `args.android.gn`: one
-  for arm64, one for 32-bit ARM (`--set 'target_cpu="arm"'`). Each stage joins
-  the runner's `/` and `/mnt` disks into one volume at `/mu`, because a checkout
-  plus build needs about 100 GB. The chains only run when the signing secrets
+  for arm64, one for 32-bit ARM (`--set 'target_cpu="arm"'`) and one for x86_64
+  (`--set 'target_cpu="x64"'`). Each stage joins the runner's `/` and `/mnt`
+  disks into one volume at `/mu`, because a checkout plus build needs about
+  100 GB. The chains only run when the signing secrets
   below are set. Otherwise the run warns and releases Windows only.
 - **Release:** tagged `mu-<chromium-version>-r<run-number>`. Each platform
   and Android CPU publishes its own files as soon as it finishes, so one failed

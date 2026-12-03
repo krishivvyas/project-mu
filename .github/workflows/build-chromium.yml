@@ -4,9 +4,9 @@
 # may run at most 6 h. Each platform's build is therefore split into up to 8
 # chained stages (build-stage.yml on Windows, build-stage-android.yml on
 # Linux); each compiles for ~5 h and hands its half-built tree to the next as
-# an artifact. The three chains (Windows, Android arm64, Android 32-bit ARM)
-# run in parallel. The first stage of a chain to finish packages its build,
-# and that chain's publish job adds it to the release.
+# an artifact. The four chains (Windows, Android arm64, Android 32-bit ARM,
+# Android x86_64) run in parallel. The first stage of a chain to finish
+# packages its build, and that chain's publish job adds it to the release.
 #
 # Android runs only once release signing is configured (repository secrets
 # MU_ANDROID_KEYSTORE_B64, MU_ANDROID_KEY_ALIAS, MU_ANDROID_KEYSTORE_PASSWORD,
@@ -189,8 +189,9 @@ jobs:
       last: true
 
   # --- Android chains (Linux runners) -----------------------------------------
-  # Two independent chains, one APK each: arm64 for current phones, and 32-bit
-  # ARM for older and Android Go phones that cannot run 64-bit apps.
+  # Three independent chains, one APK each: arm64 for current phones, 32-bit
+  # ARM for older and Android Go phones that cannot run 64-bit apps, and x86_64
+  # for emulators and x86 Chromebooks.
 
   android-arm64-stage-1:
     name: Android arm64 stage 1
@@ -370,6 +371,98 @@ jobs:
       arch: arm
       last: true
 
+  # x86_64: for Android emulators on x86 PCs, which can't run Chromium's arm64
+  # renderer under ARM translation, and for x86 Chromebooks.
+
+  android-x86_64-stage-1:
+    name: Android x86_64 stage 1
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true' && needs.resolve.outputs.android == 'true'
+    uses: ./.github/workflows/build-stage-android.yml
+    secrets: inherit
+    with:
+      stage: 1
+      version: ${{ needs.resolve.outputs.version }}
+      arch: x64
+
+  android-x86_64-stage-2:
+    name: Android x86_64 stage 2
+    needs: [resolve, android-x86_64-stage-1]
+    if: needs.android-x86_64-stage-1.outputs.done == 'false'
+    uses: ./.github/workflows/build-stage-android.yml
+    secrets: inherit
+    with:
+      stage: 2
+      version: ${{ needs.resolve.outputs.version }}
+      arch: x64
+
+  android-x86_64-stage-3:
+    name: Android x86_64 stage 3
+    needs: [resolve, android-x86_64-stage-2]
+    if: needs.android-x86_64-stage-2.outputs.done == 'false'
+    uses: ./.github/workflows/build-stage-android.yml
+    secrets: inherit
+    with:
+      stage: 3
+      version: ${{ needs.resolve.outputs.version }}
+      arch: x64
+
+  android-x86_64-stage-4:
+    name: Android x86_64 stage 4
+    needs: [resolve, android-x86_64-stage-3]
+    if: needs.android-x86_64-stage-3.outputs.done == 'false'
+    uses: ./.github/workflows/build-stage-android.yml
+    secrets: inherit
+    with:
+      stage: 4
+      version: ${{ needs.resolve.outputs.version }}
+      arch: x64
+
+  android-x86_64-stage-5:
+    name: Android x86_64 stage 5
+    needs: [resolve, android-x86_64-stage-4]
+    if: needs.android-x86_64-stage-4.outputs.done == 'false'
+    uses: ./.github/workflows/build-stage-android.yml
+    secrets: inherit
+    with:
+      stage: 5
+      version: ${{ needs.resolve.outputs.version }}
+      arch: x64
+
+  android-x86_64-stage-6:
+    name: Android x86_64 stage 6
+    needs: [resolve, android-x86_64-stage-5]
+    if: needs.android-x86_64-stage-5.outputs.done == 'false'
+    uses: ./.github/workflows/build-stage-android.yml
+    secrets: inherit
+    with:
+      stage: 6
+      version: ${{ needs.resolve.outputs.version }}
+      arch: x64
+
+  android-x86_64-stage-7:
+    name: Android x86_64 stage 7
+    needs: [resolve, android-x86_64-stage-6]
+    if: needs.android-x86_64-stage-6.outputs.done == 'false'
+    uses: ./.github/workflows/build-stage-android.yml
+    secrets: inherit
+    with:
+      stage: 7
+      version: ${{ needs.resolve.outputs.version }}
+      arch: x64
+
+  android-x86_64-stage-8:
+    name: Android x86_64 stage 8
+    needs: [resolve, android-x86_64-stage-7]
+    if: needs.android-x86_64-stage-7.outputs.done == 'false'
+    uses: ./.github/workflows/build-stage-android.yml
+    secrets: inherit
+    with:
+      stage: 8
+      version: ${{ needs.resolve.outputs.version }}
+      arch: x64
+      last: true
+
   # --- Publish -------------------------------------------------------------
   # One job per platform and Android CPU, so one failed build never blocks
   # the others' releases.
@@ -462,6 +555,39 @@ jobs:
         uses: actions/download-artifact@v8
         with:
           name: project-mu-android-arm32
+          path: dist
+
+      - name: Publish
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.resolve.outputs.version }}
+          RUN: ${{ github.run_number }}
+        run: bash scripts/publish_release.sh dist
+
+  release-android-x86_64:
+    name: Publish Android x86_64 release
+    needs: [resolve, android-x86_64-stage-1, android-x86_64-stage-2, android-x86_64-stage-3,
+            android-x86_64-stage-4, android-x86_64-stage-5, android-x86_64-stage-6,
+            android-x86_64-stage-7, android-x86_64-stage-8]
+    if: >-
+      always() &&
+      needs.resolve.outputs.build == 'true' &&
+      contains(needs.*.outputs.done, 'true') &&
+      !contains(needs.*.result, 'failure') &&
+      !contains(needs.*.result, 'cancelled')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Check out Project Mu
+        uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - name: Download APK
+        uses: actions/download-artifact@v8
+        with:
+          name: project-mu-android-x86_64
           path: dist
 
       - name: Publish

@@ -1,13 +1,14 @@
 # Project Mu (無) — GN build arguments for Android
 # Copied to src/out/Default/args.gn by `scripts/build.py gen --args args.android.gn`.
 # Target: Android release APK (ChromePublic), stripped, unbranded, proprietary codecs.
-# Built for arm64 as is, and for 32-bit ARM (older and Android Go phones) with
-# `build.py gen --args args.android.gn --set 'target_cpu="arm"'`.
+# Built for arm64 as is, for 32-bit ARM (older and Android Go phones) with
+# `build.py gen --args args.android.gn --set 'target_cpu="arm"'`, and for
+# x86_64 (emulators, x86 Chromebooks) with `--set 'target_cpu="x64"'`.
 # Built on Linux; see .github/workflows/build-stage-android.yml.
 
 # --- Release shape ---------------------------------------------------------
 target_os = "android"
-target_cpu = "arm64"              # one ABI per APK; the 32-bit build overrides this
+target_cpu = "arm64"              # one ABI per APK; the arm32 and x86_64 builds override this
 is_official_build = true          # full optimisation, R8-shrunk Java
 is_debug = false
 is_component_build = false

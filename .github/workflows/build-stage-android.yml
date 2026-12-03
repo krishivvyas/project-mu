@@ -24,7 +24,7 @@ on:
         type: string
         required: true
       arch:
-        description: "CPU to build for: arm64, or arm (32-bit ARM, for older and Android Go phones)"
+        description: "CPU to build for, in GN's naming: arm64; arm (32-bit ARM, for older and Android Go phones); or x64 (x86_64, for emulators and x86 Chromebooks)"
         type: string
         required: false
         default: arm64
@@ -65,11 +65,13 @@ jobs:
         run: |
           set -euo pipefail
           # Release file names say arm32 rather than GN's "arm", which reads
-          # like it could mean either.
+          # like it could mean either, and x86_64 (Android's ABI name) rather
+          # than GN's "x64".
           case "$ARCH" in
             arm64) label=arm64 ;;
             arm)   label=arm32 ;;
-            *) echo "::error::Unknown arch '$ARCH' (expected arm64 or arm)"; exit 1 ;;
+            x64)   label=x86_64 ;;
+            *) echo "::error::Unknown arch '$ARCH' (expected arm64, arm or x64)"; exit 1 ;;
           esac
           echo "label=$label" >> "$GITHUB_OUTPUT"
           start=$(date +%s)
