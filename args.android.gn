@@ -28,8 +28,8 @@ clang_use_default_sample_profile = false
 # off, which left libchrome.so at ~220 MB (203 MB of .text). Building like
 # Chrome's low-end configuration (-Os, size-tuned ML inliner, smaller ThinLTO
 # imports) makes a much smaller library, which installs, loads and pages in
-# faster and leaves more RAM free on phones with 2-4 GB. (32-bit ARM is never
-# "high end" upstream, so this only changes the arm64 build.)
+# faster and leaves more RAM free on phones with 2-4 GB. (It makes no
+# difference to the 32-bit ARM build, which upstream never treats as high end.)
 is_high_end_android = false
 
 # Plain ninja, so CI can stop and resume the build across jobs (see args.gn).

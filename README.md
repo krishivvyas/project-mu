@@ -256,7 +256,29 @@ remove it under *Settings → Apps → Installed apps → Chromium*. Check first
 it's the one in `%LOCALAPPDATA%\Chromium` and not a separate Chromium you use.
 
 On Android, allow your browser or file manager to *install unknown apps*,
-then open the APK.
+then open the APK. Almost every phone from the last several years wants
+`project-mu-android-arm64.apk`. Recent flagships (Snapdragon 8 Elite, for
+example) can't run 32-bit apps at all, so use `arm32` only if the arm64 APK
+says *App not installed*. Every release is signed with the same key, so a newer
+APK installs over an older one as an update. On Samsung phones, One UI's
+*Auto Blocker* (*Settings → Security and privacy → Auto Blocker*) blocks
+APKs from outside the Play and Galaxy stores; turn it off to install, then
+back on.
+
+**Testing in the Android Studio emulator.** Use
+`project-mu-android-x86_64.apk`. Google's x86_64 system images can run the
+arm64 APK by translating ARM code (`libndk_translation`), but Chromium's
+renderer crashes under that translation ("Aw, Snap!" on every page, with
+`berberis_HandleNoExec` in the crash log). Unmodified upstream Chromium crashes
+the same way, so this is the emulator's limit, not a Mu bug. The x86_64 APK
+runs natively and loads pages normally:
+
+```powershell
+adb install project-mu-android-x86_64.apk
+```
+
+If the emulator already has the arm64 build, run
+`adb uninstall io.github.krishivvyas.mu` first for a clean start.
 
 ---
 
@@ -436,6 +458,8 @@ like ink dissolving, not like "Closing 12 tabs…".
 | ✅ | `0019` quiet toolbar (Mu's own take on Chromium's toolbar) |
 | ✅ | Windows setup wizard (Inno Setup) in a CI release |
 | ✅ | First Android arm64 release (`r18`) |
+| ✅ | Android 32-bit ARM APK for older and Android Go phones (`r21`) |
+| ✅ | Android x86_64 APK for emulators and x86 Chromebooks (`r27`) |
 | ✅ | Sumi (dark, grayscale) theme by default; Washi (light) in the installer |
 | ✅ | Mu icons in the browser and the installer |
 | ✅ | Minimal New Tab page |
