@@ -115,14 +115,22 @@ applies them to a fresh upstream release.
 
 ```mermaid
 flowchart LR
-    A["Chromium Dash<br/>latest Stable"] --> B["gclient sync<br/>shallow, at release tag"]
-    B --> C["apply_patches.py<br/>patches/*.patch"]
-    C --> D["gn gen<br/>args.gn"]
-    D --> E["ninja, stage 1<br/>~5 h"]
-    E -->|"unfinished: pack state"| F["ninja, stages 2..8<br/>resume from artifact"]
-    E -->|finished| G
-    F -->|finished| G["package<br/>setup.exe, portable .zip, .apk"]
-    G --> H["GitHub Release<br/>mu-version-rN"]
+    A["Chromium Dash<br/>latest Stable"]
+    B["gclient sync<br/>shallow, at release tag"]
+    C["apply_patches.py<br/>patches/*.patch"]
+    D["gn gen<br/>args.gn"]
+    E["ninja, stage 1<br/>about 5 h"]
+    F["ninja, stages 2 to 8<br/>resume from artifact"]
+    G["package<br/>setup.exe, portable .zip, .apk"]
+    H["GitHub Release<br/>mu-version-rN"]
+    A --> B
+    B --> C
+    C --> D
+    D --> E
+    E -- unfinished, pack state --> F
+    E -- finished --> G
+    F -- finished --> G
+    G --> H
 ```
 
 Building Chromium takes roughly 12 to 20 hours on GitHub's free 4-core Windows
