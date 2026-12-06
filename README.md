@@ -445,7 +445,7 @@ like ink dissolving, not like "Closing 12 tabs…".
 | ✅ | `0018` `mu.exe` instead of `chrome.exe` |
 | ✅ | `0020` no Gemini in Chrome (glic); experimental field trials off |
 | ✅ | `0021` Mu on Android: Sumi colours, Kage, Mu's name everywhere, Mu's New Tab page and seal, a new session on every start, ensō menu button, no first run |
-| ⬜ | `0022` Kage on Android: Mu's Kage mark, icons and page styling instead of Chromium's Incognito look |
+| ✅ | `0022` Kage on Android: Mu's Kage mark, icons and page styling instead of Chromium's Incognito look |
 
 ---
 
