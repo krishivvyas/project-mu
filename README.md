@@ -10,8 +10,9 @@
 
 > [!NOTE]
 > **Status: early.** Mu builds in CI into a Windows release (setup wizard and
-> portable zip) and an Android arm64 APK on Chromium 159.0.8154.34 (latest
-> release `mu-159.0.8154.34-r19`; the first Android APK shipped in `r18`). See
+> portable zip) and Android APKs for arm64, 32-bit ARM and x86_64 on Chromium
+> 159.0.8154.59 (latest release `mu-159.0.8154.59-r27`; the first Android APK
+> shipped in `r18`, the first x86_64 APK in `r27`). See
 > [What Mu changes today](#what-mu-changes-today) for exactly what is and isn't
 > covered.
 
